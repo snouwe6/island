@@ -11,6 +11,8 @@ It is young. So far it has the clock, the program picker, swipes, sitting and fa
 You need Umbriel, and Nix for the build tools.
 
 ```sh
+git clone https://github.com/snouwe6/island
+cd island
 nix-shell --run 'cargo build --release'
 ./start
 ```
@@ -55,4 +57,6 @@ Every setting is in that file with an explanation. Save it, and the island follo
 - [Design](docs/design.md): why it is the way it is
 - [Tests](tests/README.md)
 
-The font is [Inter](https://rsms.me/inter/), under the licence in `share/fonts/Inter-LICENSE.txt`.
+## Licence
+
+[MIT](LICENSE). The font [Inter](https://rsms.me/inter/) has its own, the SIL Open Font License: [share/fonts/Inter-LICENSE.txt](share/fonts/Inter-LICENSE.txt).

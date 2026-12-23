@@ -11,6 +11,7 @@ One clock that becomes whatever is needed. Almost nothing outside, everything in
 - The panel shrinks when it loses focus.
 - Colours come from the wallpaper. Later: wallpaper depth, the clock behind the subject of the picture.
 - Umbriel moves over to the new shell slowly, and can call functions in it.
+- The island handles everything a shell does, from notifications to, later, locking the screen (24 December).
 
 ## Not wanted
 Permanent icons, a bar, idle motion, hidden dangers (a live microphone is always shown), memory that grows with features, a second settings file that silently wins.
@@ -20,7 +21,7 @@ Permanent icons, a bar, idle motion, hidden dangers (a live microphone is always
 |---|---|---|
 | Toolkit | bare Wayland, own drawing by the processor | Quickshell: memory. GTK, iced: memory and less control. The graphics chip costs tens of MB in the program itself; Umbriel already does blur and window effects on it |
 | Falling windows | the island draws the drop, the window pours open where it lands | changing Umbriel: exact, but a change to carry with every update. Taken up only if the seam shows |
-| One program or several | the island; separately, started when needed: lock, password agent, settings screen | one program: a fault in one would take down the lock |
+| One program or several | one project, one look, one settings file. The lock, password agent and settings screen run as programs of their own, started by the island when needed | everything in one program: a fault in any part would take down the lock |
 
 ## States
 Rest (time, privacy marks, at most two exception marks), Hint (hover: date, battery, doors), Message (one item, never takes the keyboard), Panel (one task), Full (settings, lock). Escape steps back one. The time is one object in every state: it travels, it is never swapped.

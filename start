@@ -27,6 +27,8 @@ gestures=libinput-gestures.service
 paused=
 if systemctl --user --quiet is-active $gestures 2>/dev/null; then
   systemctl --user stop $gestures && paused=1
+elif systemctl --user --quiet is-enabled $gestures 2>/dev/null; then
+  paused=1 # it should run: a run of the island that was cut off left it like this
 fi
 
 # Also after a crash: give Umbriel its own window animations back, and start the gestures again.

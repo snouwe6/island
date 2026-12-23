@@ -42,7 +42,11 @@ Springs written as Umbriel writes them (damping, stiffness), solved exactly from
 Content fades out in 60 ms and in over 100 ms. Typing, lists and selection never animate. No staggered rows (measured not to help). Fingers: one to one, 300 px for a full pull, projected landing, damped ends as in Umbriel. Nothing moves at rest. A reduced-motion switch replaces movement with fades.
 
 ## Look
-Black, a hairline edge, dot-matrix time (drawn as dots, sharp at any size), Space Grotesk text at 15, never below 12. Ink and at most two accents from the picture, fixed greys, a fixed red that only interrupts. Contrast: 7:1 main text, 4.5:1 the rest.
+Reserved and professional, poppy and minimal (the owner's words, 23 December).
+- Black with a hairline edge. Inter, figures of equal width drawn as shapes, so the time grows without a jump. `look dots` brings the dot figures back.
+- One colour: the accent from the picture. It marks the colon, the cursor and the chosen row, nothing else. Words on it are black or white, whichever reads better. Red only interrupts.
+- Everything hangs from two edges, 28 from the sides. Corners fit inside each other: 28 outside, 16 between, 12 inside.
+- Few words. Text 15, never below 12. Contrast 7:1 for main text, 4.5:1 for the rest.
 
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open launcher`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these through a tiny program that writes one line to a socket.

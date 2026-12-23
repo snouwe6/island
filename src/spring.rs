@@ -19,6 +19,8 @@ impl Spring {
     }
     /// Under the fingers: exactly here.
     pub fn hold(&mut self, at: f64) { (self.value, self.target, self.speed, self.moving) = (at, at, 0.0, false); }
+    /// Be within `reach` of `to` at once and spring onto it: it comes to meet you, it never trails behind.
+    pub fn hop(&mut self, to: f64, reach: f64, feel: Feel, now: f64) { self.tick(now); let from = to + (self.value - to).clamp(-reach, reach); if from != self.value { self.speed = 0.0; } self.value = from; (self.x0, self.v0, self.target, self.feel, self.from, self.moving) = (from - to, self.speed, to, feel, now, true); }
     /// A push that ends where it began.
     pub fn kick(&mut self, speed: f64, feel: Feel, now: f64) { self.tick(now); self.speed += speed; let to = self.target; (self.x0, self.v0, self.feel, self.from, self.moving) = (self.value - to, self.speed, feel, now, true); }
     pub fn tick(&mut self, now: f64) {
@@ -49,4 +51,9 @@ mod tests {
     #[test] fn a_late_frame_lands_where_it_should() { let mut a = Spring::new(0.0, 0.001); let mut b = a.clone(); a.go(1.0, BOUNCE, 0.0); b.go(1.0, BOUNCE, 0.0); for i in 0..20 { a.tick(i as f64 * 0.01); } b.tick(0.19); assert!((a.value - b.value).abs() < 1e-9); }
     #[test] fn a_push_comes_back() { let mut s = Spring::new(0.0, 0.01); s.kick(100.0, BOUNCE, 0.0); let (_, hi) = run(&mut s, 0.0, 1.5); assert!(hi > 1.0); assert_eq!((s.value, s.moving), (0.0, false)); }
     #[test] fn ends_are_damped() { assert_eq!(rubber(0.4), 0.4); assert!(rubber(3.0) > 1.0 && rubber(3.0) < 1.05); assert!(rubber(-3.0) > -0.05 && rubber(-3.0) < 0.0); }
+    #[test] fn a_hop_never_trails() {
+        let mut s = Spring::new(0.0, 0.002); s.hop(5.0, 0.5, (0.5, 2400.0), 0.0); assert_eq!(s.value, 4.5);
+        s.tick(0.05); assert!(s.value > 4.99, "there within three frames, {}", s.value); let mut top: f64 = 0.0; for i in 0..60 { s.tick(i as f64 / 120.0); top = top.max(s.value); } assert!((5.03..5.12).contains(&top), "{top}"); assert!(!s.moving && s.value == 5.0);
+        s.hop(4.0, 0.5, (0.5, 2400.0), 1.0); s.tick(1.01); s.hop(0.0, 0.5, (0.5, 2400.0), 1.01); assert_eq!(s.value, 0.5);
+    }
 }

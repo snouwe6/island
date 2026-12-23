@@ -9,7 +9,7 @@ use spring::{BOUNCE, CALM, Spring, rubber};
 use std::{env, fs, io::{Read, Write}, os::{fd::{AsRawFd, IntoRawFd, RawFd}, unix::net::{UnixListener, UnixStream}}, process::exit, sync::atomic::{AtomicBool, Ordering}, time::{Duration, Instant}};
 use umbriel::{News, Umbriel};
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, delegate_noop, globals::{GlobalListContents, registry_queue_init}, protocol::{*, wl_keyboard::KeyState}};
-use wayland_protocols::wp::{fractional_scale::v1::client::{wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, wp_fractional_scale_v1::{self, WpFractionalScaleV1}}, viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter}};
+use wayland_protocols::wp::{cursor_shape::v1::client::{wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1}, wp_cursor_shape_manager_v1::WpCursorShapeManagerV1}, fractional_scale::v1::client::{wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, wp_fractional_scale_v1::{self, WpFractionalScaleV1}}, viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter}};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::ZwlrLayerShellV1, zwlr_layer_surface_v1::{self, KeyboardInteractivity, ZwlrLayerSurfaceV1}};
 use xkbcommon::xkb;
 
@@ -19,6 +19,12 @@ const MAIN: u32 = 0; const FALL: u32 = 1;
 const SIZE: (f64, f64) = (624.0, 516.0);
 const FALL_SECONDS: f64 = 0.16; // the pour effect in umbriel/pour waits exactly this long
 const REACH: f64 = 300.0; // finger travel from clock to panel, the same as Umbriel's own gestures
+
+const HOP: spring::Feel = (0.5, 2400.0); // the highlight is already half a row away, hops on and settles
+/// The place in the list at this point of the panel, counted from the first one shown.
+fn row_at((x, y): (f64, f64)) -> Option<usize> { let n = ((y - LIST) / ROW).floor(); ((16.0..PANEL.0 - 16.0).contains(&x) && (0.0..ROWS as f64).contains(&n)).then_some(n as usize) }
+/// Small finger movements add up until they are worth a row; turning round starts afresh.
+fn rolled(sum: &mut f64, by: f64) -> isize { if !by.is_finite() { return 0; } if *sum * by < 0.0 { *sum = 0.0; } *sum += by; let n = (*sum / STEP).trunc(); *sum -= n * STEP; n as isize }
 
 struct Drop { from: (f64, f64), to: (f64, f64), start: f64, home: bool }
 struct Theme { ink: Rgb, dim: Rgb, accent: Rgb }
@@ -30,6 +36,7 @@ pub struct App {
     umbriel: Umbriel, screen: (f64, f64, f64, f64), outputs: Vec<(wl_output::WlOutput, String)>, here: String,
     keys: Option<(xkb::State, i32, i32)>, held: Option<(u32, f64)>, hover: bool, pointer: (f64, f64), focus: bool, firm: bool, lost: Option<f64>, asked: KeyboardInteractivity,
     pull: Option<Pull>, push: Option<Pull>, dead: bool,
+    pick: Spring, pop: Spring, roll: f64, shapes: Option<WpCursorShapeManagerV1>, hand: Option<WpCursorShapeDeviceV1>, entered: u32, shape: Option<Shape>,
 }
 /// Fingers on the island: from where, how far, and how fast lately.
 struct Pull { start: f64, way: f64, side: f64, sure: bool, trail: Vec<(f64, f64)>, until: f64 }
@@ -50,9 +57,19 @@ impl App {
     /// Umbriel hands over the keyboard only when asked firmly; after that a soft hold lets go when you click elsewhere.
     fn keyboard(&mut self, yes: bool) { (self.firm, self.lost) = (yes && !self.focus, None); self.ask(yes); }
     fn ask(&mut self, open: bool) { let k = if !open { KeyboardInteractivity::None } else if self.firm { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::OnDemand }; if k != self.asked { self.asked = k; self.main.layer.set_keyboard_interactivity(k); self.main.surface.commit(); } }
-    fn search(&mut self) { self.found = apps::find(&self.apps, &self.query); (self.chosen, self.top) = (0, 0); }
+    fn search(&mut self) { self.found = apps::find(&self.apps, &self.query); (self.chosen, self.top, self.roll) = (0, 0, 0.0); self.pick.hold(0.0); }
     fn choose(&mut self, by: isize) { if self.found.is_empty() { return; } self.chosen = self.chosen.saturating_add_signed(by).min(self.found.len() - 1); self.top = self.top.clamp(self.chosen.saturating_sub(ROWS - 1), self.chosen); }
     fn run(&mut self) { let Some(a) = self.found.get(self.chosen).map(|i| &self.apps[*i]) else { return }; let c = if a.terminal { format!("alacritty -e {}", a.exec) } else { a.exec.clone() }; match umbriel::spawn(&c) { Ok(()) => { self.trouble = None; self.show(false, None) } Err(e) => self.trouble = Some(format!("Umbriel would not open it: {e}")) } }
+
+    /// Where the pointer is on the open panel, and the row under it.
+    fn spot(&self) -> (f64, f64) { (self.pointer.0 + self.margins.0 as f64 - panel_left(self.x.value, PANEL.0, self.screen.2), self.pointer.1 + self.margins.1 as f64 - self.y.value) }
+    fn row(&self) -> Option<usize> { let i = self.top + row_at(self.spot())?; (self.is_open() && i < self.found.len()).then_some(i) }
+    /// The pointer moved: the row under it is the chosen one, and the pointer says what a click would do.
+    fn aim(&mut self) { if let Some(i) = self.row() && i != self.chosen { self.chosen = i; self.draw(); } self.cursor(); }
+    fn cursor(&mut self) {
+        let (x, y) = self.spot(); let want = if !self.is_open() || self.row().is_some() { Shape::Pointer } else if (16.0..PANEL.0 - 16.0).contains(&x) && (88.0..134.0).contains(&y) { Shape::Text } else { Shape::Default };
+        if self.hover && self.shape != Some(want) && let Some(h) = &self.hand { h.set_shape(self.entered, want); self.shape = Some(want); }
+    }
 
     fn go_home_or_sit(&mut self) {
         if let Some(s) = self.umbriel.screens.iter().find(|s| s.0 == self.here) { self.screen = (s.1, s.2, s.3, s.4); }
@@ -89,15 +106,16 @@ impl App {
 
     fn draw(&mut self) {
         if !self.main.ready || self.main.waiting || !self.placed { return; }
-        let now = self.now(); for s in [&mut self.open, &mut self.x, &mut self.y, &mut self.swell, &mut self.wide] { s.tick(now); }
+        let now = self.now(); let to = (self.chosen - self.top) as f64; if to != self.pick.target { self.pick.hop(to, 0.5, HOP, now); self.pop.kick(70.0, HOP, now); }
+        for s in [&mut self.open, &mut self.x, &mut self.y, &mut self.swell, &mut self.wide, &mut self.pick, &mut self.pop] { s.tick(now); }
         let p = self.open.value; let k = p.clamp(0.0, 1.0); let hurry = (self.x.speed.abs() * 0.022).min(46.0); let swell = self.swell.value;
         let (w, h) = (mix(self.wide.value + hurry + swell * 1.6, PANEL.0, p).max(24.0), mix(REST.1 - hurry * 0.16 + swell, PANEL.1, p).max(16.0));
         let left = mix(self.x.value - w / 2.0, panel_left(self.x.value, w, self.screen.2), k); let top = self.y.value + (1.0 - k) * hurry * 0.08;
         let (mx, my) = ((left + w / 2.0 - SIZE.0 / 2.0).floor(), (top - 6.0).floor()); let margins = (mx as i32, my as i32); let (x, y) = (left - mx, top - my);
         if margins != self.margins { self.margins = margins; self.main.layer.set_margin(margins.1, 0, 0, margins.0); }
-        let moving = self.open.moving || self.x.moving || self.y.moving || self.swell.moving || self.wide.moving;
+        let moving = self.open.moving || self.x.moving || self.y.moving || self.swell.moving || self.wide.moving || self.pick.moving || self.pop.moving;
         let r = self.tools.compositor.create_region(&self.qh, ()); if !self.hidden { r.add(x as i32, y as i32, w as i32, h as i32); } self.main.surface.set_input_region(Some(&r)); r.destroy();
-        let (hour, minute, day, date) = clock(); let App { main, tools, qh, words, theme, apps, found, chosen, top: first, query, trouble, hidden, sit, figures, dots, .. } = self;
+        let (hour, minute, day, date) = clock(); let App { main, tools, qh, words, theme, apps, found, top: first, query, trouble, hidden, sit, figures, dots, pick, pop, .. } = self;
         if let Some(w) = words { w.sweep(); }
         let shown = main.show(tools, qh, moving, |c| {
             if *hidden { return; }
@@ -110,7 +128,7 @@ impl App {
             }
             let Some(f) = words else { return }; let clip = [x + 6.0, y + 2.0, x + w - 6.0, y + h - 2.0];
             let hint = ((w - 130.0) / 60.0).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0); if hint > 0.0 && p < 0.2 { c.text(f, &date[..], x + 82.0, y + 7.0, 13.0, theme.dim, hint, clip); }
-            let a = ((p - 0.3) / 0.5).clamp(0.0, 1.0); if a > 0.0 { panel(c, f, theme, x, y, a, clip, &Panel { day: &day, date: &date, query, apps, found, chosen: *chosen, first: *first, trouble: trouble.as_deref(), sit: *sit }); }
+            let a = ((p - 0.3) / 0.5).clamp(0.0, 1.0); if a > 0.0 { panel(c, f, theme, x, y, a, clip, &Panel { day: &day, date: &date, query, apps, found, pick: pick.value, pop: pop.value, first: *first, trouble: trouble.as_deref(), sit: *sit }); }
         });
         if shown && !moving { self.last = None; }
     }
@@ -123,7 +141,7 @@ impl App {
             "look" => match rest { "clean" => self.dots = false, "dots" => self.dots = true, _ => return "look takes clean or dots".into() },
             "type" => { if !self.is_open() { self.show(true, None); } self.query = rest.into(); self.search(); }
             "finger" => self.finger(rest),
-            "state" => { let n = self.now(); self.open.tick(n); let s = serde_json::json!({"open": self.open.value, "x": self.x.value, "y": self.y.value, "sit": self.sit, "keyboard": self.focus, "found": self.found.iter().take(5).map(|i| self.apps[*i].name.clone()).collect::<Vec<_>>(), "query": self.query, "falling": self.drops.len(), "frames": self.late.0, "late": self.late.1, "screen": self.here, "trouble": self.trouble}); return s.to_string(); }
+            "state" => { let n = self.now(); self.open.tick(n); let s = serde_json::json!({"open": self.open.value, "x": self.x.value, "y": self.y.value, "sit": self.sit, "keyboard": self.focus, "found": self.found.iter().take(5).map(|i| self.apps[*i].name.clone()).collect::<Vec<_>>(), "query": self.query, "chosen": self.chosen, "falling": self.drops.len(), "frames": self.late.0, "late": self.late.1, "screen": self.here, "trouble": self.trouble}); return s.to_string(); }
             "help" => return FUNCTIONS.iter().map(|(n, d)| format!("{n:8} {d}")).collect::<Vec<_>>().join("\n"), "quit" => self.dead = true,
             _ => return format!("no function called {f:?}; try: island msg help"),
         }
@@ -158,8 +176,7 @@ impl App {
     }
     fn click(&mut self) {
         if !self.is_open() { return self.show(true, None); }
-        let p = self.pointer; let left = panel_left(self.x.value, PANEL.0, self.screen.2) - self.margins.0 as f64; let (x, y) = (p.0 - left, p.1 - (self.y.value - self.margins.1 as f64));
-        if (16.0..PANEL.0 - 16.0).contains(&x) && y >= LIST { let i = self.top + ((y - LIST) / ROW) as usize; if i < self.found.len() && i < self.top + ROWS { self.chosen = i; self.run(); } }
+        if let Some(i) = self.row() { self.chosen = i; self.run(); }
     }
     /// Everything that happens by itself. Returns how long nothing will.
     fn alarms(&mut self) -> i32 {
@@ -172,8 +189,8 @@ impl App {
     }
 }
 
-const ROWS: usize = 6; const ROW: f64 = 40.0; const LIST: f64 = 146.0; const EDGE: f64 = 28.0; const HOVER: f64 = 184.0;
-struct Panel<'a> { day: &'a str, date: &'a str, query: &'a str, apps: &'a [apps::App], found: &'a [usize], chosen: usize, first: usize, trouble: Option<&'a str>, sit: bool }
+const ROWS: usize = 6; const ROW: f64 = 40.0; const LIST: f64 = 146.0; const STEP: f64 = 20.0; const EDGE: f64 = 28.0; const HOVER: f64 = 184.0;
+struct Panel<'a> { day: &'a str, date: &'a str, query: &'a str, apps: &'a [apps::App], found: &'a [usize], pick: f64, pop: f64, first: usize, trouble: Option<&'a str>, sit: bool }
 #[allow(clippy::too_many_arguments)]
 fn panel(c: &mut Canvas, f: &mut Words, t: &Theme, x: f64, y: f64, a: f64, clip: [f64; 4], p: &Panel) {
     let right = clip[2] + 6.0; let full = (right - x - 32.0).max(0.0); let end = right - EDGE; // everything hangs from two edges
@@ -181,9 +198,10 @@ fn panel(c: &mut Canvas, f: &mut Words, t: &Theme, x: f64, y: f64, a: f64, clip:
     if y + 136.0 < clip[3] { c.body(x + 16.0, y + 88.0, full, 46.0, 12.0, [0x17; 3], a); }
     let wide = if p.query.is_empty() { c.text(f, "Search", x + EDGE + 6.0, y + 100.0, 16.0, [0x8a; 3], a, clip); 0.0 } else { c.text(f, p.query, x + EDGE, y + 100.0, 16.0, t.ink, a, clip); f.width(p.query, 16.0, c.scale) + 1.0 };
     let caret = x + EDGE + wide; if caret < end && y + 122.0 < clip[3] { c.flat(caret, y + 101.0, 2.0, 20.0, t.accent, a); }
+    let top = y + LIST + p.pick * ROW; if !p.found.is_empty() && top + ROW <= clip[3] { let g = p.pop.clamp(-2.0, 2.0); c.body(x + 16.0 - g, top - g, full + 2.0 * g, ROW - 2.0 + 2.0 * g, 12.0 + g, t.accent, a); }
     for (n, i) in p.found.iter().skip(p.first).take(ROWS).enumerate() {
-        let top = y + LIST + n as f64 * ROW; if top + ROW > clip[3] { break; } let on = p.first + n == p.chosen; let ink = if on { paint::on(t.accent) } else { t.ink };
-        if on { c.body(x + 16.0, top, full, ROW - 2.0, 12.0, t.accent, a); let w = f.width("Enter", 12.0, c.scale); c.text(f, "Enter", end - w, top + 11.0, 12.0, ink, a, clip); }
+        let top = y + LIST + n as f64 * ROW; if top + ROW > clip[3] { break; } let on = (n as f64 - p.pick).abs() < 0.5; let ink = if on { paint::on(t.accent) } else { t.ink };
+        if on { let w = f.width("Enter", 12.0, c.scale); c.text(f, "Enter", end - w, top + 11.0, 12.0, ink, a, clip); }
         c.text(f, &p.apps[*i].name, x + EDGE, top + 9.0, 15.0, ink, a, [clip[0], clip[1], if on { end - 48.0 } else { end }, clip[3]]);
     }
     if p.found.is_empty() && !p.query.is_empty() { c.text(f, "Nothing by that name", x + EDGE, y + LIST + 9.0, 15.0, t.dim, a, clip); }
@@ -214,14 +232,14 @@ impl Dispatch<ZwlrLayerSurfaceV1, u32> for App { fn event(a: &mut Self, l: &Zwlr
 impl Dispatch<WpFractionalScaleV1, u32> for App { fn event(a: &mut Self, _: &WpFractionalScaleV1, e: wp_fractional_scale_v1::Event, id: &u32, _: &Connection, _: &QueueHandle<Self>) { if let wp_fractional_scale_v1::Event::PreferredScale { scale } = e { let s = scale as f64 / 120.0; if *id == MAIN { a.main.scale = s; a.draw(); } else if let Some(f) = &mut a.falling { f.scale = s; } } } }
 impl Dispatch<wl_buffer::WlBuffer, (u32, u32, usize)> for App { fn event(a: &mut Self, _: &wl_buffer::WlBuffer, _: wl_buffer::Event, (id, turn, i): &(u32, u32, usize), _: &Connection, _: &QueueHandle<Self>) { if a.main.is(*id) { if a.main.freed(*turn, *i) { a.draw(); } } else if a.falling.as_mut().is_some_and(|f| f.freed(*turn, *i)) { a.fall(); } } }
 impl Dispatch<wl_callback::WlCallback, u32> for App { fn event(a: &mut Self, _: &wl_callback::WlCallback, e: wl_callback::Event, id: &u32, _: &Connection, _: &QueueHandle<Self>) { if let wl_callback::Event::Done { callback_data: t } = e { if *id == MAIN { if let Some(l) = a.last { a.late.0 += 1; if t.wrapping_sub(l) > 25 { a.late.1 += 1; } } a.last = Some(t); a.main.waiting = false; a.draw(); } else { if let Some(f) = &mut a.falling { f.waiting = false; } a.fall(); a.draw(); } } } }
-impl Dispatch<wl_seat::WlSeat, ()> for App { fn event(_: &mut Self, s: &wl_seat::WlSeat, e: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) { if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = e { if c.contains(wl_seat::Capability::Pointer) { s.get_pointer(qh, ()); } if c.contains(wl_seat::Capability::Keyboard) { s.get_keyboard(qh, ()); } } } }
+impl Dispatch<wl_seat::WlSeat, ()> for App { fn event(a: &mut Self, s: &wl_seat::WlSeat, e: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) { if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = e { if c.contains(wl_seat::Capability::Pointer) { let p = s.get_pointer(qh, ()); a.hand = a.shapes.as_ref().map(|m| m.get_pointer(&p, qh, ())); } if c.contains(wl_seat::Capability::Keyboard) { s.get_keyboard(qh, ()); } } } }
 impl Dispatch<wl_pointer::WlPointer, ()> for App { fn event(a: &mut Self, _: &wl_pointer::WlPointer, e: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) { let now = a.now(); match e {
-    wl_pointer::Event::Enter { surface_x, surface_y, .. } => { a.pointer = (surface_x, surface_y); a.hover = true; a.wide.go(HOVER, BOUNCE, now); a.draw(); }
+    wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => { a.pointer = (surface_x, surface_y); a.hover = true; (a.entered, a.shape) = (serial, None); if a.open.value > 0.9 { a.aim(); } else { a.cursor(); } /* a panel growing under a resting pointer chooses nothing */ a.wide.go(HOVER, BOUNCE, now); a.draw(); }
     wl_pointer::Event::Leave { .. } => { a.hover = false; a.wide.go(REST.0, CALM, now); if a.is_open() && !a.focus && a.lost.is_none() { a.lost = Some(now + 0.25); } a.draw(); }
-    wl_pointer::Event::Motion { surface_x, surface_y, .. } => a.pointer = (surface_x, surface_y),
-    wl_pointer::Event::Button { state: WEnum::Value(wl_pointer::ButtonState::Pressed), button: 0x110, .. } => { a.click(); a.draw(); }
-    wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } if a.is_open() || a.push.is_some() => { // two fingers up shut it, and it follows them; down moves the choice
-        if a.push.is_none() && value > 0.0 && a.pointer.1 > LIST { a.choose((value / 12.0).ceil() as isize); return a.draw(); } if a.push.is_none() && value > 0.0 && a.pull.is_none() || a.push.is_some() { let v = a.open.value; let p = a.push.get_or_insert_with(|| Pull::new(v, true)); p.add(now, -value); p.until = now + 0.06; let v = rubber(p.start + p.way / REACH); a.open.value = v; a.open.moving = false; a.draw(); } }
+    wl_pointer::Event::Motion { surface_x, surface_y, .. } => { a.pointer = (surface_x, surface_y); a.aim(); }
+    wl_pointer::Event::Button { state: WEnum::Value(wl_pointer::ButtonState::Pressed), button: 0x110, .. } => { a.click(); a.cursor(); a.draw(); }
+    wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } if a.is_open() || a.push.is_some() => { // over the list two fingers move the choice, both ways; above it they push the island shut, and it follows them
+        if a.push.is_none() && a.spot().1 >= LIST { let n = rolled(&mut a.roll, value); if n != 0 { a.choose(n); a.draw(); } return; } if a.push.is_none() && value > 0.0 && a.pull.is_none() || a.push.is_some() { let v = a.open.value; let p = a.push.get_or_insert_with(|| Pull::new(v, true)); p.add(now, -value); p.until = now + 0.06; let v = rubber(p.start + p.way / REACH); a.open.value = v; a.open.moving = false; a.draw(); } }
     _ => {} } } }
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for App { fn event(a: &mut Self, _: &wl_keyboard::WlKeyboard, e: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) { match e {
     wl_keyboard::Event::Keymap { fd, size, .. } => { let mut t = vec![]; if fs::File::from(fd).take(size as u64).read_to_end(&mut t).is_ok() { let t = String::from_utf8_lossy(&t).trim_end_matches('\0').to_string(); let c = xkb::Context::new(xkb::CONTEXT_NO_FLAGS); if let Some(m) = xkb::Keymap::new_from_string(&c, t, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS) { let (r, d) = a.keys.as_ref().map_or((25, 400), |k| (k.1, k.2)); a.keys = Some((xkb::State::new(&m), r, d)); } } }
@@ -230,7 +248,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App { fn event(a: &mut Self, _: &
     wl_keyboard::Event::Key { key, state: WEnum::Value(s), .. } => if s == KeyState::Pressed { let d = a.keys.as_ref().map_or(400, |k| k.2); a.held = Some((key, a.now() + d as f64 / 1000.0)); a.key(key); } else if a.held.is_some_and(|h| h.0 == key) { a.held = None; }
     wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => if let Some(k) = &mut a.keys { k.0.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group); }
     wl_keyboard::Event::RepeatInfo { rate, delay } => if let Some(k) = &mut a.keys { (k.1, k.2) = (rate, delay); } _ => {} } } }
-delegate_noop!(App: ignore wl_shm::WlShm); delegate_noop!(App: wl_compositor::WlCompositor); delegate_noop!(App: wl_shm_pool::WlShmPool); delegate_noop!(App: wl_region::WlRegion); delegate_noop!(App: ZwlrLayerShellV1); delegate_noop!(App: WpViewporter); delegate_noop!(App: WpViewport); delegate_noop!(App: WpFractionalScaleManagerV1);
+delegate_noop!(App: ignore wl_shm::WlShm); delegate_noop!(App: wl_compositor::WlCompositor); delegate_noop!(App: wl_shm_pool::WlShmPool); delegate_noop!(App: wl_region::WlRegion); delegate_noop!(App: ZwlrLayerShellV1); delegate_noop!(App: WpViewporter); delegate_noop!(App: WpViewport); delegate_noop!(App: WpCursorShapeManagerV1); delegate_noop!(App: WpCursorShapeDeviceV1); delegate_noop!(App: WpFractionalScaleManagerV1);
 
 fn socket() -> String { env::var("ISLAND_SOCKET").unwrap_or_else(|_| format!("{}/island-{}.sock", env::var("XDG_RUNTIME_DIR").unwrap_or_default(), env::var("WAYLAND_DISPLAY").unwrap_or_default())) }
 fn message(words: &[String]) -> ! {
@@ -251,16 +269,18 @@ fn main() {
     let outputs = g.contents().with_list(|l| l.iter().filter(|o| o.interface == "wl_output" && o.version >= 4).map(|o| (g.registry().bind(o.name, 4, &qh, ()), String::new())).collect()); let _seat: Option<wl_seat::WlSeat> = g.bind(&qh, 1..=5, ()).ok();
     let main = Sheet::new(&tools, &qh, MAIN, "island", SIZE.0, SIZE.1, 1.0); main.surface.commit();
     let _ = fs::remove_file(socket()); let listener = UnixListener::bind(socket()).expect("socket"); listener.set_nonblocking(true).unwrap();
-    let mut words = font(); let mut a = App { tools, main, falling: None, drops: vec![], qh, born: Instant::now(), last: None, late: (0, 0), open: Spring::new(0.0, 0.0008), x: Spring::new(720.0, 0.2), y: Spring::new(6.0, 0.2), swell: Spring::new(0.0, 0.2), wide: Spring::new(REST.0, 0.2), sit: env::var("ISLAND_SIT").is_ok_and(|v| v == "1"), hidden: false, placed: false, margins: (i32::MIN, 0),
-        figures: words.as_mut().map(|w| w.figures()), words, dots: env::var("ISLAND_LOOK").is_ok_and(|v| v == "dots"), theme: theme(), apps: vec![], found: vec![], chosen: 0, top: 0, query: String::new(), trouble: None, umbriel: Umbriel::default(), screen: (0.0, 0.0, 1440.0, 900.0), outputs, here: String::new(), keys: None, held: None, hover: false, pointer: (0.0, 0.0), focus: false, firm: false, lost: None, asked: KeyboardInteractivity::None, pull: None, push: None, dead: false };
+    let a_qh = qh.clone(); let mut words = font(); let mut a = App { tools, main, falling: None, drops: vec![], qh, born: Instant::now(), last: None, late: (0, 0), open: Spring::new(0.0, 0.0008), x: Spring::new(720.0, 0.2), y: Spring::new(6.0, 0.2), swell: Spring::new(0.0, 0.2), wide: Spring::new(REST.0, 0.2), sit: env::var("ISLAND_SIT").is_ok_and(|v| v == "1"), hidden: false, placed: false, margins: (i32::MIN, 0),
+        figures: words.as_mut().map(|w| w.figures()), words, dots: env::var("ISLAND_LOOK").is_ok_and(|v| v == "dots"), theme: theme(), apps: vec![], found: vec![], chosen: 0, top: 0, query: String::new(), trouble: None, umbriel: Umbriel::default(), screen: (0.0, 0.0, 1440.0, 900.0), outputs, here: String::new(), keys: None, held: None, hover: false, pointer: (0.0, 0.0), focus: false, firm: false, lost: None, asked: KeyboardInteractivity::None, pull: None, push: None, dead: false,
+        pick: Spring::new(0.0, 0.002), pop: Spring::new(0.0, 0.05), roll: 0.0, shapes: g.bind(&a_qh, 1..=1, ()).ok(), hand: None, entered: 0, shape: None };
     let colours = watch_palette(); let mut fingers = fingers::Fingers::new(); let mut clients: Vec<UnixStream> = vec![]; let mut tried = -10.0;
     for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] { unsafe { libc::signal(s, stop as *const () as libc::sighandler_t); } }
     let pours = env::var("ISLAND_POUR").is_ok_and(|v| v == "1"); if pours { umbriel::pour(true); }
     // wait for Umbriel's first word on screens and windows, so it starts in the right place
     a.umbriel.connect(); q.roundtrip(&mut a).expect("Wayland"); if a.here.is_empty() && let [(_, n)] = &a.outputs[..] { a.here = n.clone(); }
     while !a.dead && !STOP.load(Ordering::Relaxed) {
-        a.news(); if !a.placed { if !a.umbriel.screens.is_empty() || a.now() > 0.3 { if a.here.is_empty() && let Some(s) = a.umbriel.screens.first() { a.here = s.0.clone(); } a.go_home_or_sit(); a.draw(); } }
-        else if !a.main.waiting && (a.open.moving || a.x.moving || a.y.moving || a.swell.moving || a.wide.moving) { a.draw(); }
+        let seen = (a.placed, a.hidden); a.news(); if (a.placed, a.hidden) != seen { a.draw(); } // found its place, or must hide or come back
+        if !a.placed { if !a.umbriel.screens.is_empty() || a.now() > 0.3 { if a.here.is_empty() && let Some(s) = a.umbriel.screens.first() { a.here = s.0.clone(); } a.go_home_or_sit(); a.draw(); } }
+        else if !a.main.waiting && (a.open.moving || a.x.moving || a.y.moving || a.swell.moving || a.wide.moving || a.pick.moving || a.pop.moving) { a.draw(); }
         if a.umbriel.fd().is_none() && a.now() - tried > 1.0 { tried = a.now(); if a.umbriel.connect() && pours { umbriel::pour(true); } }
         let mut wait = a.alarms(); if !a.placed { wait = wait.min(50); }
         q.dispatch_pending(&mut a).expect("Wayland"); if q.flush().is_err() { break; } let Some(r) = q.prepare_read() else { continue };
@@ -274,4 +294,15 @@ fn main() {
         q.dispatch_pending(&mut a).expect("Wayland");
     }
     if pours { umbriel::pour(false); } let _ = fs::remove_file(socket()); let _ = IntoRawFd::into_raw_fd(listener);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn a_row_is_found_under_the_pointer() { assert_eq!(row_at((260.0, LIST + 1.0)), Some(0)); assert_eq!(row_at((260.0, LIST + ROW * 1.5)), Some(1)); for p in [(260.0, LIST - 1.0), (4.0, LIST + 1.0), (260.0, LIST + ROW * ROWS as f64 + 1.0), (f64::NAN, f64::NAN)] { assert_eq!(row_at(p), None, "{p:?}"); } }
+    #[test] fn small_finger_movements_add_up_both_ways() {
+        let mut r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, 1.5)).sum::<isize>(), 3);
+        r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, -1.5)).sum::<isize>(), -3);
+        r = 19.0; assert_eq!(rolled(&mut r, -1.0), 0); assert_eq!(r, -1.0); assert_eq!(rolled(&mut r, f64::NAN), 0); assert_eq!(r, -1.0);
+    }
 }

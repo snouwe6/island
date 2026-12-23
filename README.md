@@ -4,7 +4,7 @@ A clock at the top of the screen that becomes whatever is needed. Closed, it is 
 
 It is made for the [Umbriel](docs/umbriel.md) window manager, in plain Rust with its own drawing: about 8 MB of memory, no processor time at rest.
 
-It is young. So far it has the clock, the program picker, swipes, sitting and falling windows. [docs/design.md](docs/design.md) says what comes next.
+It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume and brightness. [docs/design.md](docs/design.md) says what comes next.
 
 ## Try it
 
@@ -30,6 +30,8 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | switch between list and icons | Ctrl+I, or the word at the bottom right |
 | colour the icons like the wallpaper | Ctrl+T, or the word Tint |
 | choose where the clock stays | Ctrl+P, or the words beside Tint: it follows the window in use, visits new windows, or stays at the top |
+| change the volume | two fingers over the clock |
+| set volume or brightness | drag the bar that shows when they change |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
 
 Every one of these is also a function with a name, for keys and scripts:
@@ -60,3 +62,5 @@ Every setting is in that file with an explanation. Save it, and the island follo
 ## Licence
 
 [MIT](LICENSE). The font [Inter](https://rsms.me/inter/) has its own, the SIL Open Font License: [share/fonts/Inter-LICENSE.txt](share/fonts/Inter-LICENSE.txt).
+
+Ideas and small parts come from other shells: [THIRD-PARTY.md](THIRD-PARTY.md).

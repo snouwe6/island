@@ -4,14 +4,15 @@
 //! looks, this is the file. Sizes come from `layout.rs`, colours from `theme.rs`.
 
 use crate::clock::Now;
-use crate::config::Place;
+use crate::config::{Place, Shown};
 use crate::icons::{Icon, Icons};
-use crate::layout::{EDGE, FIELD, GAP, Layout, Switch};
+use crate::layout::{Bar, EDGE, FIELD, GAP, Layout, Switch};
+use crate::message::Kind;
 use crate::motion::Motion;
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
 use crate::text::{Figures, Words};
-use crate::theme::{Rgb, Theme, text_on};
+use crate::theme::{Rgb, Theme, blend, text_on};
 
 /// Everything there is to see.
 pub struct View<'a> {
@@ -32,6 +33,8 @@ pub struct View<'a> {
     pub icons_in_list: bool,
     /// Shown in the footer.
     pub trouble: Option<&'a str>,
+    /// What the bar shows: its level, and whether it is silent.
+    pub message: Option<(Kind, (f64, bool))>,
 }
 
 /// The island's outline at this moment, on its sheet.
@@ -62,17 +65,41 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     c.body(s.x + 1.0, s.y + 1.0, s.width - 2.0, s.height - 2.0, corner - 1.0, v.theme.background, 1.0);
 
     // How far the clock has widened under the pointer, 0 to 1.
-    let widened = ((s.width - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
-    clock(c, v, s, k, widened);
+    let message = v.motion.message.value.clamp(0.0, 1.0);
+    let stretch = (v.layout.message.0 - v.motion.width.value) * v.motion.message.value.max(0.0) * (1.0 - k);
+    let widened =
+        ((s.width - stretch - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
+    // A bar in the clock's place: the time makes room for it. On the panel both fit.
+    let faded = match v.layout.style {
+        Shown::Stretch => (message * 2.5).min(1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0),
+        Shown::Card => 0.0,
+    };
+    if faded < 1.0 {
+        clock(c, v, s, k, widened, faded);
+    }
 
     let Some(words) = words else { return };
     let clip =
         Clip { left: s.x + 6.0, top: s.y + 2.0, right: s.x + s.width - 6.0, bottom: s.y + s.height - 2.0 };
 
-    let date = ((widened - 0.45) / 0.55).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0);
+    let date = ((widened - 0.45) / 0.55).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0) * (1.0 - faded);
     if date > 0.0 && open < 0.2 {
         let y = s.y + (v.layout.clock.1 - 18.0) / 2.0;
         c.text(words, &v.now.date, s.x + v.layout.clock.0 - 2.0, y, 13.0, v.theme.dim, date, clip);
+    }
+
+    if let Some(message_now) = v.message
+        && message > 0.0
+    {
+        let closed = ((message - 0.45) / 0.45).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0);
+        let opened = message * ((open - 0.6) / 0.4).clamp(0.0, 1.0);
+        for (alpha, is_open) in [(closed, false), (opened, true)] {
+            if alpha > 0.0
+                && let Some(bar) = v.layout.bar(s.width, is_open)
+            {
+                level(c, words, v, message_now, bar, s, alpha, clip);
+            }
+        }
     }
 
     // What is on the panel appears once there is room for it.
@@ -83,7 +110,9 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
 }
 
 /// The time only ever travels and grows: from the middle of the clock to the top left of the panel.
-fn clock(c: &mut Canvas, v: &View, s: Shape, k: f64, widened: f64) {
+fn clock(c: &mut Canvas, v: &View, s: Shape, k: f64, widened: f64, faded: f64) {
+    let (ink, accent) = (v.theme.ink, v.theme.accent);
+    let fade = |colour: Rgb| if faded > 0.0 { blend(colour, v.theme.background, faded) } else { colour };
     // It stays along the top while the panel grows below it.
     let bar = s.height.min(v.layout.clock.1 + v.motion.swell.value.max(0.0));
     let (hour, minute) = (v.now.hour, v.now.minute);
@@ -95,14 +124,48 @@ fn clock(c: &mut Canvas, v: &View, s: Shape, k: f64, widened: f64) {
         Some(figures) => {
             let height = mix(11.5, 34.0, k);
             let (x, y) = place(figures.width(height), height);
-            c.figures(figures, (hour, minute), x, y, height, v.theme.ink, v.theme.accent);
+            c.figures(figures, (hour, minute), x, y, height, fade(ink), fade(accent));
         }
         None => {
             let dot = mix(2.6, 5.4, k);
             let (x, y) = place(27.2 * dot, 7.0 * dot);
-            c.dots(hour, minute, x, y, dot, v.theme.ink);
+            c.dots(hour, minute, x, y, dot, fade(ink));
         }
     }
+}
+
+/// Volume or brightness: a symbol, a bar and a number.
+#[allow(clippy::too_many_arguments)]
+fn level(
+    c: &mut Canvas,
+    words: &mut Words,
+    v: &View,
+    (kind, (level, silent)): (Kind, (f64, bool)),
+    bar: Bar,
+    s: Shape,
+    alpha: f64,
+    clip: Clip,
+) {
+    const THICK: f64 = 6.0;
+    let theme = v.theme;
+    let (x, middle) = (s.x + bar.x, s.y + bar.middle);
+    let symbol = s.x + bar.symbol();
+    let ink = if silent { theme.dim } else { theme.ink };
+    match kind {
+        Kind::Volume => c.speaker(symbol, middle, 16.0, (!silent).then_some(level), ink, alpha),
+        Kind::Brightness => c.sun(symbol, middle, 16.0, level, ink, alpha),
+    }
+    c.body(x, middle - THICK / 2.0, bar.width, THICK, THICK / 2.0, theme.field, alpha);
+    // Never thinner than it is round, so a little is still seen.
+    let full = v.motion.level.value.clamp(0.0, 1.0);
+    if full > 0.0 {
+        let width = (full * bar.width).max(THICK);
+        let colour = if silent { blend(theme.dim, theme.background, 0.5) } else { theme.accent };
+        c.body(x, middle - THICK / 2.0, width, THICK, THICK / 2.0, colour, alpha);
+    }
+    let number = format!("{:.0}", level * 100.0);
+    let width = words.width(&number, 13.0, c.scale);
+    c.text(words, &number, s.x + bar.number() - width, middle - 9.0, 13.0, ink, alpha, clip);
 }
 
 /// The open panel. `x`, `y` is its top left corner, `right` its right edge at this moment.

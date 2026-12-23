@@ -55,6 +55,15 @@ accent = "#7aa2f7"
 background = "#1a1b26"
 ```
 
+Volume as a card below the clock, longer, in small steps:
+
+```toml
+[messages]
+style = "card"
+seconds = 3
+step = 2
+```
+
 A light island:
 
 ```toml
@@ -64,7 +73,7 @@ background = "#f5f3ef"
 
 ## How the colours work
 
-The island has one accent. It marks the colon, the typing line and the chosen program.
+The island has one accent. It marks the colon, the typing line, the chosen program, and how full a bar is.
 
 The accent comes from the wallpaper's palette, a JSON file. By default that is the one Noctalia writes, `~/.config/noctalia/palettes/Wallpaper.json`. Any program can take its place: let it write this, and put the file's name in `palette`.
 
@@ -99,6 +108,23 @@ Whatever the colours are, text stays readable. A colour that is too close to the
 | `"top"` | Stays at the top | Never moves |
 
 The panel itself stays where it is while it is open. A new choice shows when it closes.
+
+## Volume and brightness
+
+When the volume or the brightness changes, the clock becomes a bar for a moment, whoever changed it: a key, another program, or a knob on a headset.
+
+| To | Do |
+|---|---|
+| set it | drag along the bar, or click on it |
+| mute | click the loudspeaker |
+| change it by a little | two fingers, or the mouse wheel, over the bar. Over the clock it is always the volume; `scroll = false` turns that off |
+| bind a key | `island msg volume up`, `down`, `mute`, `40`, or `up 1` for a small step. `brightness` takes the same, without `mute` |
+
+- It goes no higher than 100. If another program went above that, the island shows the number and leaves it.
+- Left and right keep their balance. Louder ends the silence of a muted output.
+- The brightness never goes below 1%, so the screen cannot go black.
+- Over a fullscreen window the bar shows only for the island's own functions, not when something else makes the change.
+- `volume = false` or `brightness = false` hides the bar. The functions still work.
 
 ## Springs
 

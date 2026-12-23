@@ -15,6 +15,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `touch.py` | pointer and two fingers, over a window that wants the focus too |
 | `icons.py` | list and icons, tint, settings and wallpaper that change while it runs, mistakes in the settings |
 | `place.py` | following, visiting and staying at the top, and choosing it on the panel |
+| `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:

@@ -10,11 +10,17 @@ pub struct Feels {
     pub open: Feel,
     pub close: Feel,
     pub highlight: Feel,
+    pub level: Feel,
 }
 
 impl Feels {
     pub fn new(m: &config::Motion) -> Feels {
-        Feels { open: m.feel(m.open), close: m.feel(m.close), highlight: m.feel(m.highlight) }
+        Feels {
+            open: m.feel(m.open),
+            close: m.feel(m.close),
+            highlight: m.feel(m.highlight),
+            level: m.feel(m.level),
+        }
     }
 }
 
@@ -37,6 +43,10 @@ pub struct Motion {
     pub caret: Spring,
     /// New results come up from below: how far they still have to go.
     pub rise: Spring,
+    /// 0 is only the clock, 1 shows a message such as the volume.
+    pub message: Spring,
+    /// How full its bar is.
+    pub level: Spring,
 }
 
 impl Motion {
@@ -53,11 +63,13 @@ impl Motion {
             pop: Spring::new(0.0, 0.05),
             caret: Spring::new(0.0, 0.1),
             rise: Spring::new(0.0, 0.1),
+            message: Spring::new(0.0, 0.002),
+            level: Spring::new(0.0, 0.001),
         }
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 10] {
+    fn all(&self) -> [&Spring; 12] {
         [
             &self.open,
             &self.x,
@@ -69,11 +81,13 @@ impl Motion {
             &self.pop,
             &self.caret,
             &self.rise,
+            &self.message,
+            &self.level,
         ]
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 10] = [
+        let all: [&mut Spring; 12] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -84,6 +98,8 @@ impl Motion {
             &mut self.pop,
             &mut self.caret,
             &mut self.rise,
+            &mut self.message,
+            &mut self.level,
         ];
         all.into_iter().for_each(|s| s.tick(now));
     }

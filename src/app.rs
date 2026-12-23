@@ -8,16 +8,19 @@ use std::time::Instant;
 use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_output::WlOutput;
 
+use crate::brightness::Brightness;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
 use crate::layout::{Layout, Switch};
+use crate::message::{Kind, Messages};
 use crate::motion::{Feels, Motion};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
 use crate::seat::{fall, panel_left, seat};
 use crate::sheet::{Sheet, Tools};
+use crate::sound::{Loudness, Sound};
 use crate::spring::rubber;
 use crate::text::{Figures, Words};
 use crate::theme::Theme;
@@ -85,11 +88,24 @@ pub struct App {
     /// What went wrong, shown in the footer.
     pub trouble: Option<String>,
 
+    // Volume and brightness, and showing them. `levels.rs` has what they do.
+    pub messages: Messages,
+    pub sound: Option<Sound>,
+    pub loudness: Option<Loudness>,
+    /// Until then the volume of a new output may change by itself.
+    pub sound_settles: f64,
+    pub brightness: Option<Brightness>,
+    pub light: Option<f64>,
+    /// The bar the pointer holds.
+    pub dragged: Option<Kind>,
+
     // Where it is.
     pub place: Place,
     visit: Option<Visit>,
     pub hidden: bool,
     placed: bool,
+    /// Its outline in the last picture.
+    pub shape: Shape,
     pub umbriel: Umbriel,
     /// The screen it is on, and that screen's name.
     screen: Screen,
@@ -108,7 +124,7 @@ pub struct App {
     pub input: Input,
     swipe: Option<Pull>,
     push: Option<Push>,
-    scrolled: f64,
+    pub scrolled: f64,
 
     pub frames: Frames,
     started: Instant,
@@ -138,10 +154,18 @@ impl App {
             tinted: false,
             dots: false,
             trouble,
+            messages: Messages::default(),
+            sound: Sound::start().inspect_err(|e| eprintln!("island: no volume: {e}")).ok(),
+            loudness: None,
+            sound_settles: 0.0,
+            light: None,
+            brightness: Brightness::start(),
+            dragged: None,
             place: Place::Follow,
             visit: None,
             hidden: false,
             placed: false,
+            shape: Shape { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
             umbriel: Umbriel::default(),
             screen: Screen::unknown(),
             here: String::new(),
@@ -164,6 +188,7 @@ impl App {
             layout,
             theme,
         };
+        app.light = app.brightness.as_ref().and_then(|b| b.read());
         app.apply_choices();
         app
     }
@@ -217,6 +242,11 @@ impl App {
         self.feels = Feels::new(&self.config.motion);
         self.main.resize(self.layout.sheet.0, self.layout.sheet.1);
         self.margins = (i32::MIN, 0);
+        if self.messages.shown().is_some_and(|kind| !self.config.messages.shows(kind)) {
+            self.messages.keep(0.0);
+            self.messages.expires(f64::MAX);
+            self.end_message();
+        }
         if old.font != self.config.font {
             self.words = font::load(&self.config.font.file);
             self.figures = self.words.as_mut().map(|w| w.figures());
@@ -393,6 +423,11 @@ impl App {
         (x + self.margins.0 as f64 - left, y + self.margins.1 as f64 - self.motion.y.value)
     }
 
+    /// The pointer's place on the island as it was last drawn, open or closed.
+    pub fn on_island(&self) -> (f64, f64) {
+        (self.input.pointer.0 - self.shape.x, self.input.pointer.1 - self.shape.y)
+    }
+
     fn pointed_app(&self) -> Option<usize> {
         self.picker.at(self.picker.places.at(self.pointer())?).filter(|_| self.is_open())
     }
@@ -400,6 +435,7 @@ impl App {
     pub fn pointer_enters(&mut self) {
         let now = self.now();
         self.motion.width.go(self.layout.hovered, self.feels.open, now);
+        self.keep_message();
         // A panel that grows under a resting pointer must not choose something by itself.
         if self.motion.open.value > 0.9 {
             self.pointer_moves();
@@ -419,6 +455,9 @@ impl App {
 
     /// The program under the pointer becomes the chosen one.
     pub fn pointer_moves(&mut self) {
+        if self.drag_level() {
+            return;
+        }
         if let Some(n) = self.pointed_app()
             && n != self.picker.chosen
         {
@@ -444,6 +483,9 @@ impl App {
     }
 
     pub fn click(&mut self) {
+        if self.press_level() {
+            return;
+        }
         if !self.is_open() {
             self.show(true, None);
         } else if let Some(n) = self.pointed_app() {
@@ -468,6 +510,10 @@ impl App {
         let (now, open) = (self.now(), self.motion.open.value);
         if self.push.is_none() {
             if !self.is_open() {
+                if self.config.messages.scroll && self.swipe.is_none() {
+                    // Fingers push the page up for more; a wheel counts the other way.
+                    self.scroll_level(if self.input.wheel { -by } else { by });
+                }
                 return;
             }
             if self.picker.places.is_below_top(self.pointer().1) {
@@ -694,7 +740,9 @@ impl App {
         self.motion.tick(now);
         let shape = self.place_sheet();
         let moving = self.motion.is_moving();
-        let area = (!self.hidden).then_some(shape);
+        self.shape = shape;
+        let hidden = self.is_hidden();
+        let area = (!hidden).then_some(shape);
         self.main.accept_input(&self.tools, &self.qh, area);
 
         let view = View {
@@ -711,8 +759,9 @@ impl App {
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),
+            message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
         };
-        let (words, hidden) = (&mut self.words, self.hidden);
+        let words = &mut self.words;
         if let Some(words) = words {
             words.sweep();
         }
@@ -726,6 +775,12 @@ impl App {
         }
     }
 
+    /// Over a fullscreen window only what the user just asked for, until it has shrunk away.
+    pub fn is_hidden(&self) -> bool {
+        let message = self.messages.shown().is_some() || self.motion.message.moving;
+        self.hidden && !(message && self.messages.is_own())
+    }
+
     /// Put the piece of screen where the island is, and say where on it the island goes.
     fn place_sheet(&mut self) -> Shape {
         let m = &self.motion;
@@ -734,11 +789,16 @@ impl App {
         let swell = m.swell.value;
         // Moving fast sideways makes it longer and flatter.
         let hurry = (m.x.speed.abs() * 0.022).min(46.0);
-        let clock = (m.width.value + hurry + swell * 1.6, self.layout.clock.1 - hurry * 0.16 + swell);
+        let message = m.message.value.max(0.0);
+        let width = mix(m.width.value, self.layout.message.0, message);
+        let height = mix(self.layout.clock.1, self.layout.message.1, message);
+        let clock = (width + hurry + swell * 1.6, height - hurry * 0.16 + swell);
         let width = mix(clock.0, self.layout.panel.0, open).max(24.0);
         let height = mix(clock.1, self.layout.panel.1, open).max(16.0);
         let hanging = m.x.value - width / 2.0;
-        let left = mix(panel_left(m.x.value, width, self.screen.width), hanging, closed);
+        // A wide island stays on the screen; the clock may hang over a narrow window's edge.
+        let left =
+            mix(panel_left(m.x.value, width, self.screen.width), hanging, closed * (1.0 - message.min(1.0)));
         let top = m.y.value + closed * hurry * 0.08;
 
         // The sheet moves in whole points, the island on it takes care of the rest.
@@ -787,6 +847,14 @@ impl App {
                 next = next.min(visit.until);
             }
         }
+
+        if self.dragged.is_some() {
+            self.keep_message();
+        }
+        if self.messages.expires(now) {
+            self.end_message();
+        }
+        next = next.min(self.messages.next());
 
         if let Some(push) = &self.push {
             if now >= push.until {

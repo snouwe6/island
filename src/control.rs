@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::app::App;
 use crate::config::Place;
+use crate::message::Kind;
 
 pub const FUNCTIONS: &[(&str, &str)] = &[
     ("open", "open the panel, ready to type"),
@@ -23,6 +24,8 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("look", "the clock's figures: clean or dots"),
     ("place", "where the clock stays: follow, visit, top, or nothing for the next one"),
     ("sit", "short for place: on is follow, off is top"),
+    ("volume", "up, down, mute or a number; up and down take a number too; nothing says how loud it is"),
+    ("brightness", "up, down or a number, like volume"),
     ("reload", "read the settings and colours again"),
     ("state", "say how it is, for scripts"),
     ("finger", "pretend a swipe, for tests: b FINGERS, u DX DY SECONDS, e CANCELLED SECONDS"),
@@ -70,6 +73,8 @@ impl App {
                 let sit = switch(rest, self.place == Place::Follow, "on", "off")?;
                 self.set_place(if sit { Place::Follow } else { Place::Top });
             }
+            "volume" => return self.call_level(Kind::Volume, rest),
+            "brightness" => return self.call_level(Kind::Brightness, rest),
             "reload" => {
                 self.reload_config();
                 self.reload_theme();
@@ -77,7 +82,7 @@ impl App {
             "finger" => self.finger(rest),
             "state" => return Ok(self.state()),
             "help" => {
-                let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:8} {what}")).collect();
+                let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:10} {what}")).collect();
                 return Ok(lines.join("\n"));
             }
             "quit" => self.quit = true,
@@ -108,6 +113,7 @@ impl App {
             "x": self.motion.x.value,
             "y": self.motion.y.value,
             "screen": self.here,
+            "hidden": self.is_hidden(),
             "place": self.place.names().0,
             "keyboard": self.input.focused,
             "query": self.picker.query,
@@ -117,6 +123,12 @@ impl App {
             "tint": self.tinted,
             "accent": self.theme.accent,
             "pictures": !self.icons_are_coming(),
+            "width": self.shape.width.round(),
+            "height": self.shape.height.round(),
+            "message": self.messages.shown().map(Kind::name),
+            "volume": self.level(Kind::Volume).map(|l| (l.0 * 100.0).round()),
+            "muted": self.level(Kind::Volume).map(|l| l.1),
+            "brightness": self.level(Kind::Brightness).map(|l| (l.0 * 100.0).round()),
             "frames": self.frames.shown,
             "late": self.frames.late,
             "trouble": self.trouble,

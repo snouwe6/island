@@ -7,6 +7,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
  touchpad ─────────────────── fingers.rs ─┤
  windows ──────────────────── umbriel.rs ─┼─▶ app.rs ──▶ view.rs ──▶ paint.rs ──▶ sheet.rs ──▶ screen
  keys and scripts ─────────── control.rs ─┤    state      what goes     shapes       memory the
+ sound server ─────────────── sound.rs ───┤
+ backlight ────────────────── brightness.rs┤
  settings, wallpaper ──────── watch.rs ───┘               where                      screen reads
 ```
 
@@ -23,6 +25,10 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `spring.rs` | How one spring moves |
 | `config.rs` | The settings, their checks, and what is remembered |
 | `control.rs` | The functions with names, and the socket they are called through |
+| `message.rs` | What is shown for a moment, and until when |
+| `levels.rs` | Volume and brightness: hearing, showing, changing |
+| `sound.rs` | Talks with the sound server, on a thread of its own |
+| `brightness.rs` | Reads and sets the backlight |
 | `picker.rs` | Search and choice |
 | `apps.rs` | Finds programs, and ranks them for a search |
 | `icons.rs` | Finds, draws, tints and keeps icons |
@@ -48,6 +54,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **Hop, do not glide.** The highlight is within half a place of its goal at once and springs the rest (`Spring::hop`). When it glided, it felt like it was chasing you.
 - **Red and blue.** The screen wants blue first. `paint.rs` and `icons.rs` swap them; everywhere else a colour is red, green, blue.
 - **Never wait.** Icons are drawn on a thread of their own, and Umbriel gets at most a fifth of a second to answer. Anything slow belongs on a thread too.
+- **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back.
 - **Memory.** Limits are in [design.md](design.md). The tests measure it.
 
 ## How to
@@ -65,6 +72,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 4. use it. `App::reload_config` runs when the file changes; if your setting needs more than a new picture, do that there.
 
 **Add something that moves:** a spring in `motion.rs`. Add it to the lists in `all` and `tick`, so it moves and keeps the pictures coming.
+
+**Show something new for a moment:** a kind in `message.rs`, a source that wakes `wait_and_act` in `main.rs` (a file descriptor, never a timer), a method like `App::hear` in `levels.rs` that calls `show_level`, and its symbol in `view.rs`. The first value after the start is not a change, so do not show it.
 
 **Add something else to the panel:** the picker is the example. State and logic in a file of their own with tests (`picker.rs`), drawing in `view.rs`, places in `layout.rs`, actions in `app.rs`.
 

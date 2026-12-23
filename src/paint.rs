@@ -102,6 +102,71 @@ impl Canvas<'_> {
         let (mut m, t) = self.map();
         m.fill_path(&path, &p, FillRule::Winding, t, None);
     }
+    fn line(&mut self, b: PathBuilder, thick: f64, c: Rgb, a: f64) {
+        let Some(path) = b.finish() else { return };
+        let mut p = Paint { anti_alias: true, ..Default::default() };
+        p.set_color(colour(c, a));
+        let stroke = tiny_skia::Stroke {
+            width: thick as f32,
+            line_cap: tiny_skia::LineCap::Round,
+            ..Default::default()
+        };
+        let (mut m, t) = self.map();
+        m.stroke_path(&path, &p, &stroke, t, None);
+    }
+    /// A loudspeaker, `size` wide and high. `level` 0 to 1 is how many waves come out; None is a cross.
+    pub fn speaker(&mut self, x: f64, middle: f64, size: f64, level: Option<f64>, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut b = PathBuilder::new();
+        for (n, (dx, dy)) in [(0.5, -2.5), (3.0, -2.5), (7.0, -6.0), (7.0, 6.0), (3.0, 2.5), (0.5, 2.5)]
+            .into_iter()
+            .enumerate()
+        {
+            let (px, py) = at(dx, dy);
+            if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+        b.close();
+        self.fill(b, c, a);
+        let mut b = PathBuilder::new();
+        match level {
+            None => {
+                for (from, to) in [((10.0, -2.5), (15.0, 2.5)), ((10.0, 2.5), (15.0, -2.5))] {
+                    let (from, to) = (at(from.0, from.1), at(to.0, to.1));
+                    b.move_to(from.0, from.1);
+                    b.line_to(to.0, to.1);
+                }
+            }
+            Some(level) => {
+                for (from, reach) in [(0.0, 2.4), (0.5, 5.0)] {
+                    if level > from {
+                        let (start, bend, end) = (
+                            at(7.5 + reach * 0.75, -reach),
+                            at(9.0 + reach * 1.45, 0.0),
+                            at(7.5 + reach * 0.75, reach),
+                        );
+                        b.move_to(start.0, start.1);
+                        b.quad_to(bend.0, bend.1, end.0, end.1);
+                    }
+                }
+            }
+        }
+        self.line(b, 1.5 * u, c, a);
+    }
+    /// A sun, `size` wide and high. Its rays grow with `level`, 0 to 1.
+    pub fn sun(&mut self, x: f64, middle: f64, size: f64, level: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let centre = x + size / 2.0;
+        self.dot(centre, middle, 3.3 * u, c, a);
+        let mut b = PathBuilder::new();
+        let reach = 5.6 + 1.9 * level.clamp(0.0, 1.0);
+        for n in 0..8 {
+            let (side, up) = (n as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
+            b.move_to((centre + side * 5.4 * u) as f32, (middle + up * 5.4 * u) as f32);
+            b.line_to((centre + side * reach * u) as f32, (middle + up * reach * u) as f32);
+        }
+        self.line(b, 1.5 * u, c, a);
+    }
     /// A round dot; `x`, `y` is its middle.
     pub fn dot(&mut self, x: f64, y: f64, r: f64, c: Rgb, a: f64) {
         if r > 0.0 {

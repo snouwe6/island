@@ -2,6 +2,7 @@
 
 The tests run in the hidden Umbriel that `tests/run` starts, never on the real screen.
 """
+import atexit
 import json
 import os
 import subprocess
@@ -35,6 +36,22 @@ def start_island(**environment):
 def start_window():
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     return subprocess.Popen(["alacritty", "--config-file", "/dev/null", "-e", "sleep", "60"], **quiet)
+
+
+def start_sound():
+    """A sound server of its own, with two outputs that lead nowhere. It never opens real hardware."""
+    outputs = [f"--load=module-null-sink sink_name={name}" for name in ("speaker", "headphones")]
+    server = subprocess.Popen(
+        ["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", *outputs,
+         "--load=module-native-protocol-unix auth-anonymous=1"],
+        env={**os.environ, "PULSE_STATE_PATH": os.environ["XDG_RUNTIME_DIR"] + "/sound"},
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(server.kill)  # also when a test breaks off
+    for _ in range(60):
+        if run("pactl", "get-default-sink"):
+            break
+        time.sleep(0.05)
+    return server
 
 
 def start_keyboard():

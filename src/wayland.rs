@@ -37,6 +37,8 @@ const LEFT_BUTTON: u32 = 0x110;
 /// What the island knows about pointer and keyboard.
 pub struct Input {
     pub pointer: (f64, f64),
+    /// The last scroll came from a mouse wheel, not from fingers.
+    pub wheel: bool,
     over: bool,
     /// Needed to change the cursor.
     entered: u32,
@@ -62,6 +64,7 @@ impl Default for Input {
     fn default() -> Self {
         Input {
             pointer: (0.0, 0.0),
+            wheel: false,
             over: false,
             entered: 0,
             cursor: None,
@@ -143,7 +146,7 @@ impl Dispatch<WlPointer, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        use wl_pointer::{Axis, ButtonState, Event};
+        use wl_pointer::{Axis, AxisSource, ButtonState, Event};
         match event {
             Event::Enter { serial, surface_x, surface_y, .. } => {
                 app.input.pointer = (surface_x, surface_y);
@@ -160,6 +163,10 @@ impl Dispatch<WlPointer, ()> for App {
             }
             Event::Button { state: WEnum::Value(ButtonState::Pressed), button: LEFT_BUTTON, .. } => {
                 app.click()
+            }
+            Event::Button { button: LEFT_BUTTON, .. } => app.dragged = None,
+            Event::AxisSource { axis_source } => {
+                app.input.wheel = axis_source == WEnum::Value(AxisSource::Wheel);
             }
             Event::Axis { axis: WEnum::Value(Axis::VerticalScroll), value, .. } => app.scroll(value),
             _ => {}

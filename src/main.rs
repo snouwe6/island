@@ -4,6 +4,7 @@
 
 mod app;
 mod apps;
+mod brightness;
 mod clock;
 mod config;
 mod control;
@@ -11,12 +12,15 @@ mod fingers;
 mod font;
 mod icons;
 mod layout;
+mod levels;
+mod message;
 mod motion;
 mod paint;
 mod picker;
 mod pull;
 mod seat;
 mod sheet;
+mod sound;
 mod spring;
 mod text;
 mod theme;
@@ -173,7 +177,10 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             listener.as_raw_fd(),
             watch.fd(),
             fingers.as_ref().map_or(-1, |f| f.fd()),
+            app.sound.as_ref().map_or(-1, |s| s.fd()),
+            app.brightness.as_ref().map_or(-1, |b| b.fd()),
         ];
+        let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
         let mut polled: Vec<libc::pollfd> =
             sources.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
@@ -207,7 +214,13 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         {
             fingers.read().iter().for_each(|line| app.finger(line));
         }
-        for i in (0..callers.len()).rev().filter(|i| has(5 + i)) {
+        if has(5) {
+            app.hear();
+        }
+        if has(6) {
+            app.see();
+        }
+        for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));
         }
         if has(2) {

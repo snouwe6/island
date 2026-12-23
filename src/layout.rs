@@ -8,7 +8,7 @@
 //!   Esc to go back   Place   Tint   Icons    footer
 //! ```
 
-use crate::config::Config;
+use crate::config::{Config, Shown};
 
 /// Space between the panel's edge and what is inside it.
 pub const GAP: f64 = 16.0;
@@ -28,6 +28,47 @@ const ROOM: (f64, f64) = (104.0, 80.0);
 const SWITCH: f64 = 56.0;
 /// The one that says where the island stays is longer.
 const PLACE_SWITCH: f64 = 124.0;
+
+/// Size of the closed island while it shows a message: stretched, and as a card below the clock.
+const STRETCHED: f64 = 280.0;
+const CARD: (f64, f64) = (240.0, 44.0);
+/// Room beside a bar for its symbol and its number.
+const SYMBOL: f64 = 28.0;
+const NUMBER: f64 = 40.0;
+/// Where the message goes on the open panel: between the time and the date.
+const BESIDE_TIME: f64 = 180.0;
+const BESIDE_DATE: f64 = 104.0;
+/// A bar shorter than this is of no use.
+const SHORTEST: f64 = 60.0;
+
+/// The bar of a message, in points from the island's top left corner. `middle` is its height's middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub x: f64,
+    pub middle: f64,
+    pub width: f64,
+}
+
+impl Bar {
+    /// Left edge of the symbol.
+    pub fn symbol(self) -> f64 {
+        self.x - SYMBOL
+    }
+    /// Right edge of the number.
+    pub fn number(self) -> f64 {
+        self.x + self.width + NUMBER
+    }
+}
+
+/// What is under the pointer while a message shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    Symbol,
+    /// On the bar, at this level.
+    Bar(f64),
+    /// Beside them. A press here does nothing.
+    Beside,
+}
 
 /// Places for programs: `columns` beside and `rows` below each other. A list has one column.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,6 +101,9 @@ pub struct Layout {
     pub corner: f64,
     /// The piece of screen it is drawn on: the panel and some room to bounce.
     pub sheet: (f64, f64),
+    /// The closed island while it shows a message.
+    pub message: (f64, f64),
+    pub style: Shown,
     list: Places,
     grid: Places,
 }
@@ -83,6 +127,11 @@ impl Layout {
             panel: (width, height),
             corner: config.panel.corner,
             sheet: (width + ROOM.0, height + ROOM.1),
+            message: match config.messages.style {
+                Shown::Stretch => (STRETCHED.max(clock.0), clock.1),
+                Shown::Card => (CARD.0.max(clock.0), clock.1 + CARD.1),
+            },
+            style: config.messages.style,
             list: places(1, 40.0, 20.0),
             grid: places(config.apps.columns, 80.0, 40.0),
         }
@@ -90,6 +139,39 @@ impl Layout {
 
     pub fn places(&self, icons: bool) -> Places {
         if icons { self.grid } else { self.list }
+    }
+
+    /// Where a message's bar goes on an island this wide. None when a narrow panel has no room.
+    pub fn bar(&self, width: f64, open: bool) -> Option<Bar> {
+        let (left, right, middle) = match (open, self.style) {
+            (true, _) => (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0),
+            (false, Shown::Stretch) => (GAP, width - GAP, self.clock.1 / 2.0),
+            (false, Shown::Card) => (GAP, width - GAP, self.clock.1 + CARD.1 / 2.0 - 4.0),
+        };
+        let bar = Bar { x: left + SYMBOL, middle, width: right - left - SYMBOL - NUMBER };
+        (bar.width >= SHORTEST).then_some(bar)
+    }
+
+    /// The level at this distance from the island's left edge.
+    pub fn along(&self, x: f64, width: f64, open: bool) -> f64 {
+        self.bar(width, open).map_or(0.0, |bar| ((x - bar.x) / bar.width).clamp(0.0, 1.0))
+    }
+
+    /// What a press here means while a message shows. None: it is not for the message.
+    pub fn spot(&self, (x, y): (f64, f64), width: f64, open: bool) -> Option<Spot> {
+        let bar = self.bar(width, open)?;
+        let near = if open { 16.0 } else { self.message.1 / 2.0 };
+        // On a card the clock is still a clock.
+        if (y - bar.middle).abs() > near || (!open && self.style == Shown::Card && y < self.clock.1) {
+            return None;
+        }
+        // The ends are easy to hit, so 0 and 100 are too.
+        Some(match x {
+            x if x < bar.symbol() - GAP || x > bar.number() + GAP => return None,
+            x if x < bar.x - 6.0 => Spot::Symbol,
+            x if x <= bar.x + bar.width + 6.0 => Spot::Bar(self.along(x, width, open)),
+            _ => Spot::Beside,
+        })
     }
 
     /// Top of the footer's text.
@@ -185,6 +267,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_press_finds_the_bar() {
+        let mut config = Config::default();
+        let l = Layout::new(&config);
+        let bar = l.bar(280.0, false).unwrap();
+        assert_eq!(l.spot((bar.x + bar.width / 2.0, 16.0), 280.0, false), Some(Spot::Bar(0.5)));
+        assert_eq!(l.spot((bar.x - 5.0, 1.0), 280.0, false), Some(Spot::Bar(0.0)));
+        assert_eq!(l.spot((20.0, 16.0), 280.0, false), Some(Spot::Symbol));
+        assert_eq!(l.spot((270.0, 16.0), 280.0, false), Some(Spot::Beside));
+        // On the panel only the bar itself; the rest of the header is not for it.
+        assert_eq!(l.spot((40.0, 47.0), 520.0, true), None);
+        assert_eq!(l.spot((250.0, 100.0), 520.0, true), None);
+        assert!(matches!(l.spot((250.0, 47.0), 520.0, true), Some(Spot::Bar(_))));
+        // The time on the panel is 34 high and just over 130 wide.
+        assert!(l.bar(520.0, true).unwrap().symbol() > EDGE + 140.0, "it would lie on the time");
+        config.messages.style = Shown::Card;
+        let l = Layout::new(&config);
+        assert_eq!(l.spot((120.0, 10.0), 240.0, false), None);
+        assert!(matches!(l.spot((120.0, 50.0), 240.0, false), Some(Spot::Bar(_))));
+        config.panel.width = 320.0;
+        assert_eq!(Layout::new(&config).bar(320.0, true), None);
     }
 
     #[test]

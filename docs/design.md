@@ -45,7 +45,7 @@ Content fades out in 60 ms and in over 100 ms. The highlight, the typing line an
 ## Look
 Reserved and professional, poppy and minimal (the owner's words, 23 December).
 - Black with a hairline edge. Inter, figures of equal width drawn as shapes, so the time grows without a jump. `style = "dots"` or `look dots` brings the dot figures back.
-- One colour: the accent from the picture. It marks the colon, the typing line and the chosen program, nothing else, unless icons are tinted. Words on it are black or white, whichever reads better. Red only interrupts.
+- One colour: the accent from the picture. It marks the colon, the typing line, the chosen program and how full a bar is, nothing else, unless icons are tinted. Words on it are black or white, whichever reads better. Red only interrupts.
 - Everything hangs from two edges, 28 from the sides. Corners fit inside each other: 28 outside, 16 between, 12 inside.
 - Few words. Text 15, never below 12. Contrast 7:1 for main text, 4.5:1 for the rest.
 
@@ -54,6 +54,16 @@ Reserved and professional, poppy and minimal (the owner's words, 23 December).
 - Two fingers over the programs move the choice a row at a time, both ways. Above them they push the island shut.
 - Programs show as a list or as icons: the word at the bottom right, Ctrl+I, or `apps icons` / `apps list`. Names stand under the icons. Icons keep their own colours or take the wallpaper's: the word Tint, Ctrl+T, or `tint on` / `tint off`. Both choices are remembered.
 - From gpui-kit (Apache-2.0) only ideas are used, no code: small scroll movements add up, and a highlight keeps its shape and moves. The island stays on stable Rust.
+
+## Volume, brightness, battery, music (approved 24 December)
+The clock stretches sideways into a slim bar and settles back; a card below the clock is a setting. The bar can be dragged. Battery only shows when it is plugged in, unplugged or low. Music shows a small cover and moving bars; the player is on the panel. Each part can be turned off.
+
+| Question | Chosen | Why not the others |
+|---|---|---|
+| Hearing the volume | the PulseAudio protocol with the crate `pulseaudio`, which PipeWire answers too | `pactl subscribe`: a program that must be installed, that stays behind when the shell crashes, and that answers in the user's language. PipeWire's own library: more code, and C |
+| Hearing the brightness | inotify on the backlight's files | the kernel's event socket, as others do: more code and a thread, for the same news |
+| Setting the brightness | logind through the crate `rustbus` | the crate `zbus`: 0.9 MB and three threads for one call, against 0.13 MB and none |
+| Several at once | the newest replaces the one before | a queue: news about a volume nobody is touching any more |
 
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.

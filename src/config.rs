@@ -9,6 +9,7 @@
 use serde::Deserialize;
 use std::{env, fs, path::PathBuf};
 
+use crate::message::Kind;
 use crate::spring::Feel;
 
 /// The documented defaults, printed by `island config`.
@@ -22,6 +23,7 @@ pub struct Config {
     pub apps: Apps,
     pub colours: Colours,
     pub motion: Motion,
+    pub messages: Messages,
     pub behaviour: Behaviour,
     pub font: Font,
 }
@@ -47,6 +49,16 @@ pub enum Tint {
     Last,
     None,
     Wallpaper,
+}
+
+/// How the island shows something for a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shown {
+    /// The clock becomes a bar.
+    Stretch,
+    /// The clock stays, and the bar comes out below it.
+    Card,
 }
 
 /// Where the closed island is.
@@ -154,6 +166,18 @@ pub struct Motion {
     pub open: Feel,
     pub close: Feel,
     pub highlight: Feel,
+    pub level: Feel,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Messages {
+    pub volume: bool,
+    pub brightness: bool,
+    pub style: Shown,
+    pub seconds: f64,
+    pub step: f64,
+    pub scroll: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -223,6 +247,29 @@ impl Default for Motion {
             open: (0.62, 420.0),
             close: (1.0, 800.0),
             highlight: (0.5, 2400.0),
+            level: (1.0, 1000.0),
+        }
+    }
+}
+
+impl Default for Messages {
+    fn default() -> Self {
+        Messages {
+            volume: true,
+            brightness: true,
+            style: Shown::Stretch,
+            seconds: 1.6,
+            step: 5.0,
+            scroll: true,
+        }
+    }
+}
+
+impl Messages {
+    pub fn shows(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Volume => self.volume,
+            Kind::Brightness => self.brightness,
         }
     }
 }
@@ -275,6 +322,8 @@ impl Config {
             ("colours.grey_tint", self.colours.grey_tint, 0.0, 1.0),
             ("colours.icon_tint_strength", self.colours.icon_tint_strength, 0.0, 1.0),
             ("motion.speed", self.motion.speed, 0.25, 4.0),
+            ("messages.seconds", self.messages.seconds, 0.3, 30.0),
+            ("messages.step", self.messages.step, 1.0, 50.0),
             ("behaviour.visit_time", self.behaviour.visit_time, 0.2, 60.0),
             ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),
             ("behaviour.close_after", self.behaviour.close_after, 0.0, 60.0),
@@ -284,9 +333,12 @@ impl Config {
                 return Some(format!("{name} must be from {low} to {high}"));
             }
         }
-        for (name, (damping, stiffness)) in
-            [("open", self.motion.open), ("close", self.motion.close), ("highlight", self.motion.highlight)]
-        {
+        for (name, (damping, stiffness)) in [
+            ("open", self.motion.open),
+            ("close", self.motion.close),
+            ("highlight", self.motion.highlight),
+            ("level", self.motion.level),
+        ] {
             if !(0.2..=1.0).contains(&damping) || !(20.0..=10_000.0).contains(&stiffness) {
                 return Some(format!("motion.{name} needs damping 0.2 to 1 and stiffness 20 to 10000"));
             }

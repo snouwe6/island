@@ -24,6 +24,12 @@ A key can call any of the island's functions. For example, in Umbriel's settings
 
 A path with a space in it needs quotes: `"spawn '/home/me/my code/island' msg toggle"`.
 
+Volume and brightness, also while the screen is locked:
+
+```toml
+"XF86AudioRaiseVolume" = { action = "spawn /path/to/island/target/release/island msg volume up", allow_when_locked = true }
+```
+
 `island msg help` lists the functions. They answer `ok`, or `error:` with a reason and exit code 2. Exit code 1 means the island is not running.
 
 `island msg state` answers in JSON, for scripts and other bars.

@@ -1,0 +1,109 @@
+//! Everything on the island that moves. One spring each, so all of it can change course halfway.
+
+use crate::config::{self, Config};
+use crate::layout::Layout;
+use crate::spring::{Feel, Spring};
+
+/// The feels from the settings, ready to use.
+#[derive(Clone, Copy)]
+pub struct Feels {
+    pub open: Feel,
+    pub close: Feel,
+    pub highlight: Feel,
+}
+
+impl Feels {
+    pub fn new(m: &config::Motion) -> Feels {
+        Feels { open: m.feel(m.open), close: m.feel(m.close), highlight: m.feel(m.highlight) }
+    }
+}
+
+pub struct Motion {
+    /// 0 is the clock, 1 is the panel.
+    pub open: Spring,
+    /// Middle and top of the island on the screen.
+    pub x: Spring,
+    pub y: Spring,
+    /// Width of the clock; it grows under the pointer.
+    pub width: Spring,
+    /// A window falls out of the island or comes home: it swells for a moment.
+    pub swell: Spring,
+    /// The highlight, in places.
+    pub column: Spring,
+    pub row: Spring,
+    /// The highlight gets a little bigger with every hop.
+    pub pop: Spring,
+    /// The typing line, in points from where the text starts.
+    pub caret: Spring,
+    /// New results come up from below: how far they still have to go.
+    pub rise: Spring,
+}
+
+impl Motion {
+    pub fn new(config: &Config, layout: &Layout) -> Motion {
+        // The second number is how near is near enough to stop.
+        Motion {
+            open: Spring::new(0.0, 0.0008),
+            x: Spring::new(720.0, 0.2),
+            y: Spring::new(config.clock.top, 0.2),
+            width: Spring::new(layout.clock.0, 0.2),
+            swell: Spring::new(0.0, 0.2),
+            column: Spring::new(0.0, 0.002),
+            row: Spring::new(0.0, 0.002),
+            pop: Spring::new(0.0, 0.05),
+            caret: Spring::new(0.0, 0.1),
+            rise: Spring::new(0.0, 0.1),
+        }
+    }
+
+    // A new spring has to be added to both lists below; `all` keeps them the same length.
+    fn all(&self) -> [&Spring; 10] {
+        [
+            &self.open,
+            &self.x,
+            &self.y,
+            &self.width,
+            &self.swell,
+            &self.column,
+            &self.row,
+            &self.pop,
+            &self.caret,
+            &self.rise,
+        ]
+    }
+
+    pub fn tick(&mut self, now: f64) {
+        let all: [&mut Spring; 10] = [
+            &mut self.open,
+            &mut self.x,
+            &mut self.y,
+            &mut self.width,
+            &mut self.swell,
+            &mut self.column,
+            &mut self.row,
+            &mut self.pop,
+            &mut self.caret,
+            &mut self.rise,
+        ];
+        all.into_iter().for_each(|s| s.tick(now));
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.all().iter().any(|s| s.moving)
+    }
+
+    /// Send the highlight to a place. It starts at most half a place away, so it never trails behind.
+    pub fn highlight(&mut self, (column, row): (f64, f64), feel: Feel, now: f64) {
+        if (column, row) != (self.column.target, self.row.target) {
+            self.column.hop(column, 0.5, feel, now);
+            self.row.hop(row, 0.5, feel, now);
+            self.pop.kick(70.0, feel, now);
+        }
+    }
+
+    /// There is nothing further that way: the highlight knocks against the end and comes back.
+    pub fn knock(&mut self, direction: f64, feel: Feel, now: f64) {
+        self.row.kick(direction * 6.0, feel, now);
+        self.pop.kick(40.0, feel, now);
+    }
+}

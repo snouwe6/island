@@ -1,0 +1,57 @@
+# The island
+
+A clock at the top of the screen that becomes whatever is needed. Closed, it is only the time. Open, it finds and starts programs. Windows fall out of it and are pulled back into it, and it can sit on the window you are using.
+
+It is made for the [Umbriel](docs/umbriel.md) window manager, in plain Rust with its own drawing: about 8 MB of memory, no processor time at rest.
+
+It is young. So far it has the clock, the program picker, swipes, sitting and falling windows. [docs/design.md](docs/design.md) says what comes next.
+
+## Try it
+
+You need Umbriel, and Nix for the build tools.
+
+```sh
+nix-shell --run 'cargo build --release'
+./start          # or: ./start sit
+```
+
+Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own window animations back. Without Nix, install Rust 1.89 or newer (tested with 1.99), pkg-config, and the development files of libxkbcommon, libinput and udev.
+
+## Use it
+
+| To | Do |
+|---|---|
+| open it | click it, or swipe down with four fingers |
+| find a program | type a few letters |
+| choose | arrows, Tab, Page Up and Down, the pointer, or two fingers |
+| start it | Enter or a click |
+| switch between list and icons | Ctrl+I, or the word at the bottom right |
+| colour the icons like the wallpaper | Ctrl+T, or the word Tint |
+| go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
+
+Every one of these is also a function with a name, for keys and scripts:
+
+```sh
+./start msg help
+./start msg toggle
+```
+
+## Change it
+
+```sh
+mkdir -p ~/.config/island
+target/release/island config > ~/.config/island/config.toml
+```
+
+Every setting is in that file with an explanation. Save it, and the island follows at once.
+
+## Read on
+
+- [Settings](docs/settings.md): ready-made examples, and how the colours work
+- [Umbriel](docs/umbriel.md): keys, falling windows
+- [When something does not work](docs/troubleshooting.md)
+- [The code](docs/code.md): a map, and how to add things
+- [Design](docs/design.md): why it is the way it is
+- [Tests](tests/README.md)
+
+The font is [Inter](https://rsms.me/inter/), under the licence in `share/fonts/Inter-LICENSE.txt`.

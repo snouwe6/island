@@ -1,0 +1,177 @@
+//! Every function of the island has a name. Keys, scripts and Umbriel call them with `island msg NAME`.
+//!
+//! To add one: a line in `FUNCTIONS` and a branch in `App::call`. A test checks that both agree.
+
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::exit;
+use std::time::Duration;
+use std::{env, fs};
+
+use serde_json::json;
+
+use crate::app::App;
+
+pub const FUNCTIONS: &[(&str, &str)] = &[
+    ("open", "open the panel, ready to type"),
+    ("close", "back to a clock"),
+    ("toggle", "open or close"),
+    ("type", "open and search for this"),
+    ("apps", "show programs as: icons, list, or nothing to change"),
+    ("tint", "colour the icons like the wallpaper: on, off, or nothing to change"),
+    ("look", "the clock's figures: clean or dots"),
+    ("sit", "sit on the window in use: on, off, or nothing to change"),
+    ("reload", "read the settings and colours again"),
+    ("state", "say how it is, for scripts"),
+    ("finger", "pretend a swipe, for tests: b FINGERS, u DX DY SECONDS, e CANCELLED SECONDS"),
+    ("help", "this list"),
+    ("quit", "stop"),
+];
+
+/// "on" and "off" in this function's own words. Nothing means the other way round.
+fn switch(text: &str, now: bool, on: &str, off: &str) -> Result<bool, String> {
+    match text {
+        "" => Ok(!now),
+        t if t == on => Ok(true),
+        t if t == off => Ok(false),
+        _ => Err(format!("takes {on}, {off} or nothing")),
+    }
+}
+
+impl App {
+    /// Do what one line says. Returns the answer.
+    pub fn call(&mut self, line: &str) -> String {
+        match self.try_call(line.trim()) {
+            Ok(answer) => answer,
+            Err(problem) => format!("error: {problem}"),
+        }
+    }
+
+    fn try_call(&mut self, line: &str) -> Result<String, String> {
+        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+        match name {
+            "open" => self.show(true, None),
+            "close" => self.show(false, None),
+            "toggle" => self.show(!self.is_open(), None),
+            "type" => {
+                self.show(true, None);
+                self.search(rest.into());
+            }
+            "apps" => self.set_view(switch(rest, self.grid, "icons", "list")?),
+            "tint" => self.set_tint(switch(rest, self.tinted, "on", "off")?),
+            "look" => self.dots = switch(rest, self.dots, "dots", "clean")?,
+            "sit" => {
+                self.sit = switch(rest, self.sit, "on", "off")?;
+                self.move_to_seat();
+            }
+            "reload" => {
+                self.reload_config();
+                self.reload_theme();
+            }
+            "finger" => self.finger(rest),
+            "state" => return Ok(self.state()),
+            "help" => {
+                let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:8} {what}")).collect();
+                return Ok(lines.join("\n"));
+            }
+            "quit" => self.quit = true,
+            _ => return Err(format!("no function called {name:?}; try: island msg help")),
+        }
+        self.draw();
+        Ok("ok".into())
+    }
+
+    /// The same words `fingers.rs` uses for real swipes. Anything odd is ignored.
+    pub fn finger(&mut self, line: &str) {
+        let numbers = line.split(' ').skip(1).filter_map(|n| n.parse().ok());
+        let numbers: Vec<f64> = numbers.filter(|n: &f64| n.is_finite()).collect();
+        match (line.as_bytes().first(), &numbers[..]) {
+            (Some(b'b'), [fingers]) => self.swipe_begins(*fingers as u32),
+            (Some(b'u'), [side, down, time]) => self.swipe_moves(*side, *down, *time),
+            (Some(b'e'), [cancelled, time]) => self.swipe_ends(*cancelled == 1.0, *time),
+            _ => {}
+        }
+    }
+
+    fn state(&mut self) -> String {
+        let now = self.now();
+        self.motion.tick(now);
+        let found: Vec<&str> = self.picker.shown().take(5).map(|s| s.2.name.as_str()).collect();
+        json!({
+            "open": self.motion.open.value,
+            "x": self.motion.x.value,
+            "y": self.motion.y.value,
+            "screen": self.here,
+            "sit": self.sit,
+            "keyboard": self.input.focused,
+            "query": self.picker.query,
+            "found": found,
+            "chosen": self.picker.chosen,
+            "grid": self.grid,
+            "tint": self.tinted,
+            "accent": self.theme.accent,
+            "pictures": !self.icons_are_coming(),
+            "frames": self.frames.shown,
+            "late": self.frames.late,
+            "trouble": self.trouble,
+        })
+        .to_string()
+    }
+}
+
+/// `$ISLAND_SOCKET`, or one for every screen session.
+pub fn socket() -> String {
+    env::var("ISLAND_SOCKET").unwrap_or_else(|_| {
+        let part = |name: &str| env::var(name).unwrap_or_default();
+        format!("{}/island-{}.sock", part("XDG_RUNTIME_DIR"), part("WAYLAND_DISPLAY"))
+    })
+}
+
+pub fn listen() -> std::io::Result<UnixListener> {
+    let _ = fs::remove_file(socket()); // left behind by a crash; main has checked that nobody answers
+    let listener = UnixListener::bind(socket())?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+/// `island msg …`: pass the words to the running island and print its answer.
+pub fn message(words: &[String]) -> ! {
+    let ask = || -> std::io::Result<String> {
+        let mut stream = UnixStream::connect(socket())?;
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        stream.write_all(format!("{}\n", words.join(" ")).as_bytes())?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer)?;
+        Ok(answer)
+    };
+    match ask() {
+        Ok(answer) => {
+            println!("{answer}");
+            exit(if answer.starts_with("error:") { 2 } else { 0 })
+        }
+        Err(e) => {
+            eprintln!("the island is not running ({e})");
+            exit(1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_know_their_words() {
+        assert_eq!(switch("icons", false, "icons", "list"), Ok(true));
+        assert_eq!(switch("", true, "on", "off"), Ok(false));
+        assert!(switch("maybe", true, "on", "off").is_err());
+    }
+
+    #[test]
+    fn every_function_in_the_list_exists() {
+        let code = include_str!("control.rs");
+        for (name, _) in FUNCTIONS {
+            assert!(code.contains(&format!("            \"{name}\" => ")), "{name}");
+        }
+    }
+}

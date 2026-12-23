@@ -1,0 +1,340 @@
+//! The settings file.
+//!
+//! Every setting lives in one of the structs below, with its default in `Default`, and is described for
+//! people in `config/default.toml`. A test makes sure that file and the defaults never differ.
+//!
+//! To add a setting: add the field, its default, a line in `config/default.toml`, and a check in
+//! `Config::problems` if some values make no sense.
+
+use serde::Deserialize;
+use std::{env, fs, path::PathBuf};
+
+use crate::spring::Feel;
+
+/// The documented defaults, printed by `island config`.
+pub const DEFAULT_FILE: &str = include_str!("../config/default.toml");
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub clock: Clock,
+    pub panel: Panel,
+    pub apps: Apps,
+    pub colours: Colours,
+    pub motion: Motion,
+    pub behaviour: Behaviour,
+    pub font: Font,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    Clean,
+    Dots,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    Last,
+    List,
+    Icons,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tint {
+    Last,
+    None,
+    Wallpaper,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Wallpaper,
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Primary,
+    Secondary,
+    Tertiary,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clock {
+    pub style: Style,
+    pub hours: u32,
+    pub width: f64,
+    pub height: f64,
+    pub top: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Panel {
+    pub width: f64,
+    pub height: f64,
+    pub corner: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Apps {
+    pub view: View,
+    pub names: bool,
+    pub icons_in_list: bool,
+    pub columns: usize,
+    pub icon_theme: String,
+    pub terminal: String,
+    pub hidden: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Colours {
+    pub source: Source,
+    pub palette: String,
+    pub accent_from: Role,
+    pub accent: String,
+    pub background: String,
+    pub background_tint: f64,
+    pub grey_tint: f64,
+    pub icon_tint: Tint,
+    pub icon_tint_strength: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Motion {
+    pub speed: f64,
+    pub reduce: bool,
+    pub open: Feel,
+    pub close: Feel,
+    pub highlight: Feel,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Behaviour {
+    pub sit: bool,
+    pub pour: bool,
+    pub fingers: u32,
+    pub swipe_distance: f64,
+    pub close_after: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Font {
+    pub file: String,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Clock { style: Style::Clean, hours: 24, width: 84.0, height: 32.0, top: 6.0 }
+    }
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Panel { width: 520.0, height: 436.0, corner: 28.0 }
+    }
+}
+
+impl Default for Apps {
+    fn default() -> Self {
+        Apps {
+            view: View::Last,
+            names: true,
+            icons_in_list: true,
+            columns: 5,
+            icon_theme: "Papirus-Dark".into(),
+            terminal: "alacritty -e".into(),
+            hidden: vec![],
+        }
+    }
+}
+
+impl Default for Colours {
+    fn default() -> Self {
+        Colours {
+            source: Source::Wallpaper,
+            palette: String::new(),
+            accent_from: Role::Primary,
+            accent: "#d2792c".into(),
+            background: "#000000".into(),
+            background_tint: 0.0,
+            grey_tint: 0.25,
+            icon_tint: Tint::Last,
+            icon_tint_strength: 1.0,
+        }
+    }
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion {
+            speed: 1.0,
+            reduce: false,
+            open: (0.62, 420.0),
+            close: (1.0, 800.0),
+            highlight: (0.5, 2400.0),
+        }
+    }
+}
+
+impl Default for Behaviour {
+    fn default() -> Self {
+        Behaviour { sit: false, pour: true, fingers: 4, swipe_distance: 300.0, close_after: 0.25 }
+    }
+}
+
+impl Motion {
+    /// A spring from the settings with `speed` and `reduce` applied. Stiffness goes with speed squared.
+    pub fn feel(&self, (damping, stiffness): Feel) -> Feel {
+        (if self.reduce { 1.0 } else { damping }, stiffness * self.speed * self.speed)
+    }
+}
+
+impl Config {
+    /// Read settings from text. The error is one sentence for people.
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let config: Config = toml::from_str(text).map_err(|e| {
+            let line = e.span().map_or(0, |s| text[..s.start.min(text.len())].matches('\n').count() + 1);
+            let what = e.message().lines().next().unwrap_or("not valid");
+            if line > 0 { format!("settings, line {line}: {what}") } else { format!("settings: {what}") }
+        })?;
+        match config.problem() {
+            Some(p) => Err(format!("settings: {p}")),
+            None => Ok(config),
+        }
+    }
+
+    /// The first value that makes no sense.
+    fn problem(&self) -> Option<String> {
+        let ranges = [
+            ("clock.width", self.clock.width, 60.0, 400.0),
+            ("clock.height", self.clock.height, 20.0, 100.0),
+            ("clock.top", self.clock.top, 0.0, 400.0),
+            ("panel.width", self.panel.width, 320.0, 1400.0),
+            ("panel.height", self.panel.height, 280.0, 1000.0),
+            ("panel.corner", self.panel.corner, 0.0, 100.0),
+            ("apps.columns", self.apps.columns as f64, 1.0, 16.0),
+            ("colours.background_tint", self.colours.background_tint, 0.0, 1.0),
+            ("colours.grey_tint", self.colours.grey_tint, 0.0, 1.0),
+            ("colours.icon_tint_strength", self.colours.icon_tint_strength, 0.0, 1.0),
+            ("motion.speed", self.motion.speed, 0.25, 4.0),
+            ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),
+            ("behaviour.close_after", self.behaviour.close_after, 0.0, 60.0),
+        ];
+        for (name, value, low, high) in ranges {
+            if !(low..=high).contains(&value) {
+                return Some(format!("{name} must be from {low} to {high}"));
+            }
+        }
+        for (name, (damping, stiffness)) in
+            [("open", self.motion.open), ("close", self.motion.close), ("highlight", self.motion.highlight)]
+        {
+            if !(0.2..=1.0).contains(&damping) || !(20.0..=10_000.0).contains(&stiffness) {
+                return Some(format!("motion.{name} needs damping 0.2 to 1 and stiffness 20 to 10000"));
+            }
+        }
+        for (name, value) in [("accent", &self.colours.accent), ("background", &self.colours.background)] {
+            if crate::theme::hex(value).is_none() {
+                return Some(format!("colours.{name} must look like \"#d2792c\""));
+            }
+        }
+        if ![12, 24].contains(&self.clock.hours) {
+            return Some("clock.hours must be 12 or 24".into());
+        }
+        None
+    }
+
+    /// Read the settings file. No file means the defaults.
+    pub fn load() -> Result<Config, String> {
+        match fs::read_to_string(file()) {
+            Ok(text) => Config::parse(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("settings: {e}")),
+        }
+    }
+}
+
+/// `$ISLAND_CONFIG`, or `~/.config/island/config.toml`.
+pub fn file() -> PathBuf {
+    env::var("ISLAND_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| folder("XDG_CONFIG_HOME", ".config").join("config.toml"))
+}
+
+/// The island's own folder below one of the standard places.
+fn folder(variable: &str, below_home: &str) -> PathBuf {
+    let base = env::var(variable).map(PathBuf::from);
+    base.unwrap_or_else(|_| PathBuf::from(env::var("HOME").unwrap_or_default()).join(below_home))
+        .join("island")
+}
+
+/// What was last chosen in the panel itself. Used where a setting says "last".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Remembered {
+    pub icons: bool,
+    pub tint: bool,
+}
+
+impl Remembered {
+    fn file() -> PathBuf {
+        folder("XDG_STATE_HOME", ".local/state").join("last.toml")
+    }
+    pub fn load() -> Self {
+        fs::read_to_string(Self::file()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    }
+    pub fn save(self) {
+        let file = Self::file();
+        let _ = file.parent().map(fs::create_dir_all);
+        if let Err(e) = fs::write(&file, format!("icons = {}\ntint = {}\n", self.icons, self.tint)) {
+            eprintln!("island: cannot remember the choice in {}: {e}", file.display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_documented_file_is_the_default() {
+        assert_eq!(Config::parse(DEFAULT_FILE), Ok(Config::default()));
+        assert_eq!(Config::parse(""), Ok(Config::default()));
+    }
+
+    #[test]
+    fn one_line_is_enough() {
+        let c = Config::parse("[clock]\nhours = 12").unwrap();
+        assert_eq!((c.clock.hours, c.clock.width), (12, 84.0));
+    }
+
+    #[test]
+    fn mistakes_are_explained() {
+        let error = |t: &str| Config::parse(t).unwrap_err();
+        assert!(error("[clock]\nwidht = 9").contains("line 2"), "{}", error("[clock]\nwidht = 9"));
+        assert!(error("[clock]\nwidht = 9").contains("widht"));
+        assert!(error("[motion]\nspeed = 0").contains("motion.speed"));
+        assert!(error("[motion]\nspeed = nan").contains("motion.speed"));
+        assert!(error("[motion]\nopen = [0, 1]").contains("motion.open"));
+        assert!(error("[colours]\naccent = \"red\"").contains("colours.accent"));
+        assert!(error("[apps]\nview = \"tree\"").contains("line 2"));
+        assert!(error("[[[").starts_with("settings"));
+    }
+
+    #[test]
+    fn less_motion_never_bounces() {
+        let m = Motion { reduce: true, speed: 2.0, ..Default::default() };
+        assert_eq!(m.feel((0.5, 100.0)), (1.0, 400.0));
+    }
+}

@@ -39,26 +39,29 @@ Springs written as Umbriel writes them (damping, stiffness), solved exactly from
 | calm | 1, 800 | closing, messages leaving |
 | quick | 1, 1000 | volume, brightness, password |
 
-Content fades out in 60 ms and in over 100 ms. Typing, lists and selection never animate. No staggered rows (measured not to help). Fingers: one to one, 300 px for a full pull, projected landing, damped ends as in Umbriel. Nothing moves at rest. A reduced-motion switch replaces movement with fades.
+Content fades out in 60 ms and in over 100 ms. The highlight, the typing line and new results hop: near their place at once, then the last bit as a spring, also from the keyboard. At the end of the list the highlight knocks. No staggered rows (measured not to help). Fingers: one to one, 300 px for a full pull, projected landing, damped ends as in Umbriel. Nothing moves at rest. A reduced-motion switch replaces movement with fades.
 
 ## Look
 Reserved and professional, poppy and minimal (the owner's words, 23 December).
-- Black with a hairline edge. Inter, figures of equal width drawn as shapes, so the time grows without a jump. `look dots` brings the dot figures back.
-- One colour: the accent from the picture. It marks the colon, the cursor and the chosen row, nothing else. Words on it are black or white, whichever reads better. Red only interrupts.
+- Black with a hairline edge. Inter, figures of equal width drawn as shapes, so the time grows without a jump. `style = "dots"` or `look dots` brings the dot figures back.
+- One colour: the accent from the picture. It marks the colon, the typing line and the chosen program, nothing else, unless icons are tinted. Words on it are black or white, whichever reads better. Red only interrupts.
 - Everything hangs from two edges, 28 from the sides. Corners fit inside each other: 28 outside, 16 between, 12 inside.
 - Few words. Text 15, never below 12. Contrast 7:1 for main text, 4.5:1 for the rest.
 
 ## Pointer and choice
 - The program under the pointer is the chosen one. The highlight is within half a place of it at once and hops the rest; it never trails (the owner: "it feels like it's chasing you").
 - Two fingers over the programs move the choice a row at a time, both ways. Above them they push the island shut.
-- Programs show as a list or as icons: the word at the bottom right, Ctrl+I, or `apps icons` / `apps list`. Remembered in ~/.local/state/island/apps.
+- Programs show as a list or as icons: the word at the bottom right, Ctrl+I, or `apps icons` / `apps list`. Names stand under the icons. Icons keep their own colours or take the wallpaper's: the word Tint, Ctrl+T, or `tint on` / `tint off`. Both choices are remembered.
 - From gpui-kit (Apache-2.0) only ideas are used, no code: small scroll movements add up, and a highlight keeps its shape and moves. The island stays on stable Rust.
 
 ## Every function has a name
-Whatever a key, click or swipe does is a named function: `island msg open launcher`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these through a tiny program that writes one line to a socket.
+Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.
 
 ## Settings
-One file holding only changes, watched, checked key by key. A broken file keeps the last good settings and the clock says which line is wrong. The settings screen edits the same file and keeps its comments.
+One file holding only changes, watched. A broken file keeps the last good settings and the panel says which line is wrong. The settings screen, once there is one, edits the same file and keeps its comments. Everything a person may want different is a setting from the start.
+
+## Made for others too
+The owner wants other people to have no problems with it: code that is easy to read and change, a map of it in code.md, every setting explained where it is set, and tests anyone can run.
 
 ## Limits it is tested against
 Whole island at rest under 25 MB with everything on; no growth beyond 5 MB after 50 openings; 99% of moving frames under 17 ms; nothing drawn at rest except once a minute; key to picture under 50 ms; ready in under 100 ms.

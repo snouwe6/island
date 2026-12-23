@@ -1,2 +1,10 @@
+# Everything needed to build and test the island: `nix-shell`.
 { pkgs ? import (builtins.getFlake "nixpkgs") { } }:
-pkgs.mkShell { packages = with pkgs; [ cargo rustc clippy gcc pkg-config libxkbcommon libinput udev ]; }
+pkgs.mkShell {
+  packages = with pkgs; [
+    cargo rustc clippy rustfmt gcc pkg-config
+    libxkbcommon libinput udev
+    # for the tests on a hidden screen, see tests/README.md
+    python3 grim wtype wlrctl
+  ];
+}

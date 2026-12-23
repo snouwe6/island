@@ -1,0 +1,18 @@
+# The hidden Umbriel the tests run in: one screen like a laptop's, and windows focused by the pointer.
+[include]
+files = ["../umbriel/pour/effect.toml"]
+[general]
+show_cheatsheet = false
+[layout]
+gap = 8
+[layout.struts]
+top = 45
+[layout.scrolling]
+default_extent_fraction = 0.5
+[input.focus]
+follows_mouse = "sloppy"
+[input.cursor]
+follows_focus = true
+[output.HEADLESS-1]
+mode = "1920x1200"
+scale = 1.333

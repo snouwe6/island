@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds the island and runs every test. Takes about a minute after the first build.
+#
+#   nix-shell --run tests/all
+
+cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
+cargo test --quiet || exit 1
+cargo build --release || exit 1
+
+# Each test has its own hidden screen, so they can run side by side.
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+tests=(use touch icons again)
+running=()
+for name in "${tests[@]}"; do
+  tests/run python3 -u "tests/$name.py" target/release/island >"$logs/$name" 2>&1 &
+  running+=($!)
+done
+failed=0
+for i in "${!tests[@]}"; do
+  wait "${running[$i]}" || failed=1
+  echo "── ${tests[$i]}"
+  grep -v xkbcommon "$logs/${tests[$i]}" # it warns about keys this keyboard does not have
+done
+exit $failed

@@ -1,0 +1,58 @@
+# Settings of the island.
+#
+# This file shows every setting with its default. To change something:
+#   1. island config > ~/.config/island/config.toml      (or copy this file there)
+#   2. edit it and save. The island follows at once, no restart needed.
+#
+# You only need to keep the lines you change. A mistake never breaks the island: it keeps the last
+# good settings and says what is wrong at the bottom of the panel. `island config check` says it too.
+
+[clock]
+style = "clean"          # "clean" figures or "dots"
+hours = 24               # 24 or 12
+width = 84               # size of the closed island
+height = 32
+top = 6                  # distance from the top of the screen
+
+[panel]
+width = 520              # size of the open island
+height = 436
+corner = 28              # how round its corners are
+
+[apps]
+view = "last"            # "list", "icons", or "last": the one you used last
+names = true             # show names under the icons
+icons_in_list = true     # show a small icon before each name in the list
+columns = 5              # icons beside each other
+icon_theme = "Papirus-Dark"   # a folder in share/icons; "hicolor" is always tried too
+terminal = "alacritty -e"     # starts programs that need a terminal
+hidden = []              # names to leave out, for example ["Qt5 Settings", "Neovim"]
+
+[colours]
+source = "wallpaper"     # "wallpaper", or "fixed" to use only the colours below
+palette = ""             # file with the wallpaper's colours; "" is the one Noctalia writes
+accent_from = "primary"  # which wallpaper colour is the accent: "primary", "secondary" or "tertiary"
+accent = "#d2792c"       # the accent when source is "fixed", or when there is no palette
+background = "#000000"
+background_tint = 0.0    # 0 to 1: how much accent is mixed into the background
+grey_tint = 0.25         # 0 to 1: how much of the wallpaper is left in white and grey text
+icon_tint = "last"       # "none", "wallpaper", or "last": the one you used last
+icon_tint_strength = 1.0 # 0 to 1: 1 replaces the icons' own colours completely
+
+[motion]
+speed = 1.0              # 0.25 to 4: higher is faster
+reduce = false           # true: no bouncing anywhere
+# A spring is [damping, stiffness]. Damping 1 does not bounce, 0.3 bounces a lot. Stiffer is faster.
+open = [0.62, 420]       # opening, and moving around
+close = [1.0, 800]       # closing
+highlight = [0.5, 2400]  # the highlight, the typing line and the results
+
+[behaviour]
+sit = false              # sit on the window in use
+pour = true              # windows fall out of the island (needs umbriel/pour, see docs/umbriel.md)
+fingers = 4              # swipe down with this many fingers to open; 0 is off
+swipe_distance = 300     # finger travel from closed to open
+close_after = 0.25       # seconds after losing the keyboard
+
+[font]
+file = ""                # a .ttf or .otf; "" is Inter, which comes with the island

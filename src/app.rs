@@ -1,0 +1,765 @@
+//! The island itself: its state, and everything it can do.
+//!
+//! Events come in from `wayland.rs` (screen, pointer, keyboard), `fingers.rs` (touchpad), `umbriel.rs`
+//! (windows) and `control.rs` (named functions). They change the state here; `draw` shows it.
+
+use std::time::Instant;
+
+use wayland_client::QueueHandle;
+use wayland_client::protocol::wl_output::WlOutput;
+
+use crate::clock;
+use crate::config::{self, Config, Remembered};
+use crate::icons::Icons;
+use crate::layout::{Layout, Switch};
+use crate::motion::{Feels, Motion};
+use crate::paint::mix;
+use crate::picker::{Picker, steps};
+use crate::pull::{Pull, Verdict};
+use crate::seat::{fall, panel_left, seat};
+use crate::sheet::{Sheet, Tools};
+use crate::spring::rubber;
+use crate::text::{Figures, Words};
+use crate::theme::Theme;
+use crate::umbriel::{self, News, Screen, Umbriel};
+use crate::view::{self, Shape, View};
+use crate::wayland::Input;
+use crate::{apps, font};
+
+/// Numbers of the two pieces of screen, to tell their events apart.
+pub const MAIN: u32 = 0;
+pub const FALL: u32 = 1;
+/// How long a window falls. The pour effect in umbriel/pour waits exactly this long.
+const FALL_SECONDS: f64 = 0.16;
+/// Two fingers on the panel that pause this long have let go.
+const SCROLL_END: f64 = 0.06;
+
+/// A drop on its way between the island and a window.
+struct Drop {
+    from: (f64, f64),
+    to: (f64, f64),
+    start: f64,
+    /// Back to the island.
+    home: bool,
+}
+
+/// Two fingers pushing the panel shut, and when they count as lifted.
+struct Push {
+    pull: Pull,
+    until: f64,
+}
+
+/// For `island msg state`.
+#[derive(Default)]
+pub struct Frames {
+    pub shown: u32,
+    pub late: u32,
+    /// The screen's time of the last one while something moves.
+    pub last: Option<u32>,
+}
+
+pub struct App {
+    // Settings and what follows from them.
+    pub config: Config,
+    pub remembered: Remembered,
+    pub layout: Layout,
+    pub feels: Feels,
+    pub theme: Theme,
+
+    // What there is to see.
+    pub motion: Motion,
+    pub picker: Picker,
+    icons: Icons,
+    words: Option<Words>,
+    figures: Option<Figures>,
+    /// Icons instead of a list, and tinted ones.
+    pub grid: bool,
+    pub tinted: bool,
+    pub dots: bool,
+    /// What went wrong, shown in the footer.
+    pub trouble: Option<String>,
+
+    // Where it is.
+    pub sit: bool,
+    pub hidden: bool,
+    placed: bool,
+    pub umbriel: Umbriel,
+    /// The screen it is on, and that screen's name.
+    screen: Screen,
+    pub here: String,
+    pub outputs: Vec<(WlOutput, String)>,
+
+    // The pieces of screen it is drawn on.
+    tools: Tools,
+    qh: QueueHandle<App>,
+    pub main: Sheet,
+    margins: (i32, i32),
+    pub falling: Option<Sheet>,
+    drops: Vec<Drop>,
+
+    // Keyboard, pointer and fingers.
+    pub input: Input,
+    swipe: Option<Pull>,
+    push: Option<Push>,
+    scrolled: f64,
+
+    pub frames: Frames,
+    started: Instant,
+    pub quit: bool,
+}
+
+impl App {
+    pub fn new(
+        config: Config,
+        trouble: Option<String>,
+        tools: Tools,
+        main: Sheet,
+        qh: QueueHandle<App>,
+    ) -> App {
+        let layout = Layout::new(&config);
+        let theme = Theme::load(&config.colours);
+        let remembered = Remembered::load();
+        let mut words = font::load(&config.font.file);
+        let mut app = App {
+            feels: Feels::new(&config.motion),
+            motion: Motion::new(&config, &layout),
+            picker: Picker::new(layout.places(false)),
+            icons: Icons::new(&config.apps.icon_theme, theme.accent, config.colours.icon_tint_strength),
+            figures: words.as_mut().map(|w| w.figures()),
+            words,
+            grid: false,
+            tinted: false,
+            dots: false,
+            trouble,
+            sit: config.behaviour.sit,
+            hidden: false,
+            placed: false,
+            umbriel: Umbriel::default(),
+            screen: Screen::unknown(),
+            here: String::new(),
+            outputs: vec![],
+            tools,
+            qh,
+            main,
+            margins: (i32::MIN, 0),
+            falling: None,
+            drops: vec![],
+            input: Input::default(),
+            swipe: None,
+            push: None,
+            scrolled: 0.0,
+            frames: Frames::default(),
+            started: Instant::now(),
+            quit: false,
+            config,
+            remembered,
+            layout,
+            theme,
+        };
+        app.apply_choices();
+        app
+    }
+
+    /// List or icons, tinted or not, clean or dots: from the settings, or what was used last.
+    fn apply_choices(&mut self) {
+        self.grid = match self.config.apps.view {
+            config::View::Last => self.remembered.icons,
+            view => view == config::View::Icons,
+        };
+        self.tinted = match self.config.colours.icon_tint {
+            config::Tint::Last => self.remembered.tint,
+            tint => tint == config::Tint::Wallpaper,
+        };
+        self.dots = self.config.clock.style == config::Style::Dots;
+        self.picker.rearrange(self.layout.places(self.grid));
+        self.place_highlight();
+    }
+
+    /// Seconds since the island started.
+    pub fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.motion.open.target > 0.5
+    }
+
+    // ── Settings and colours ─────────────────────────────────────────────────────────────────────
+
+    /// The settings file changed. With a mistake in it, the last good settings stay.
+    pub fn reload_config(&mut self) {
+        let config = match Config::load() {
+            Ok(config) => config,
+            Err(problem) => {
+                eprintln!("island: {problem}");
+                self.trouble = Some(problem);
+                return self.draw();
+            }
+        };
+        self.trouble = None;
+        if config == self.config {
+            return self.draw();
+        }
+        let old = std::mem::replace(&mut self.config, config);
+        self.layout = Layout::new(&self.config);
+        self.feels = Feels::new(&self.config.motion);
+        self.main.resize(self.layout.sheet.0, self.layout.sheet.1);
+        self.margins = (i32::MIN, 0);
+        if old.font != self.config.font {
+            self.words = font::load(&self.config.font.file);
+            self.figures = self.words.as_mut().map(|w| w.figures());
+        }
+        if old.apps.icon_theme != self.config.apps.icon_theme {
+            self.icons = Icons::new(&self.config.apps.icon_theme, self.theme.accent, 1.0);
+        }
+        if old.behaviour.sit != self.config.behaviour.sit {
+            self.sit = self.config.behaviour.sit;
+        }
+        if old.behaviour.pour != self.config.behaviour.pour {
+            umbriel::pour(self.config.behaviour.pour);
+        }
+        let now = self.now();
+        self.motion.width.go(self.layout.clock.0, self.feels.close, now);
+        self.apply_choices();
+        self.reload_theme();
+        self.move_to_seat();
+        self.fetch_icons();
+        self.draw();
+    }
+
+    /// The wallpaper or the colour settings changed.
+    pub fn reload_theme(&mut self) {
+        self.theme = Theme::load(&self.config.colours);
+        self.icons.retint(self.theme.accent, self.config.colours.icon_tint_strength);
+        self.draw();
+    }
+
+    // ── Opening and closing ──────────────────────────────────────────────────────────────────────
+
+    /// Open or close. `speed` is what the fingers gave it, in openings per second.
+    pub fn show(&mut self, open: bool, speed: Option<f64>) {
+        let now = self.now();
+        if let Some(speed) = speed {
+            self.motion.open.speed = speed;
+        }
+        if open && !self.is_open() {
+            self.prepare();
+        }
+        let (target, feel) = if open { (1.0, self.feels.open) } else { (0.0, self.feels.close) };
+        self.motion.open.go(target, feel, now);
+        self.input.take_keyboard(open, &self.main);
+        if open {
+            self.fetch_icons();
+        } else {
+            self.picker.empty();
+        }
+    }
+
+    /// Fill the panel before it shows.
+    fn prepare(&mut self) {
+        if self.picker.apps.is_empty() {
+            self.picker.fill(apps::all(), &self.config.apps.hidden);
+        }
+        self.picker.query.clear();
+        self.picker.search();
+        self.motion.caret.hold(0.0);
+        self.place_highlight();
+    }
+
+    /// Have the icons drawn that the panel needs.
+    pub fn fetch_icons(&mut self) {
+        if self.is_open() && (self.grid || self.config.apps.icons_in_list) {
+            let size = view::icon_size(self.grid, self.config.apps.names);
+            self.icons.want(self.picker.apps.iter().map(|a| a.icon.as_str()), size, self.main.scale);
+        }
+    }
+
+    pub fn icons_are_coming(&self) -> bool {
+        self.icons.are_coming()
+    }
+
+    /// Take in icons that are ready.
+    pub fn collect_icons(&mut self) {
+        if self.icons.arrived() {
+            self.fetch_icons(); // the size may have changed meanwhile
+            self.draw();
+        }
+    }
+
+    // ── Choosing a program ───────────────────────────────────────────────────────────────────────
+
+    /// Put the highlight at the chosen program at once, without a hop.
+    fn place_highlight(&mut self) {
+        let (column, row) = self.picker.position();
+        self.motion.column.hold(column);
+        self.motion.row.hold(row);
+        self.scrolled = 0.0;
+    }
+
+    /// Move the choice. At the end the highlight knocks, so a key never seems dead.
+    pub fn choose(&mut self, by: isize) {
+        let now = self.now();
+        if self.picker.choose(by) {
+            self.motion.highlight(self.picker.position(), self.feels.highlight, now);
+        } else if !self.picker.found.is_empty() {
+            self.motion.knock(by.signum() as f64, self.feels.highlight, now);
+        }
+    }
+
+    /// Search for this text. The typing line hops along and the results come up from below.
+    pub fn search(&mut self, query: String) {
+        let now = self.now();
+        let before = std::mem::take(&mut self.picker.found);
+        self.picker.query = query;
+        self.picker.search();
+        self.trouble = None;
+        self.place_highlight();
+        if self.picker.found != before {
+            self.motion.rise.hold(8.0);
+            self.motion.rise.go(0.0, self.feels.highlight, now);
+        }
+        self.motion.pop.kick(50.0, self.feels.highlight, now);
+        let scale = self.main.scale;
+        let width = self.words.as_mut().map_or(0.0, |w| w.width(&self.picker.query, 16.0, scale));
+        let end = if self.picker.query.is_empty() { 0.0 } else { width + 1.0 };
+        self.motion.caret.hop(end, 5.0, self.feels.highlight, now);
+    }
+
+    /// Remove the last letter or word.
+    pub fn erase(&mut self, word: bool) {
+        self.picker.erase(word);
+        let query = self.picker.query.clone();
+        self.search(query);
+    }
+
+    /// Escape: first empty the search, then close.
+    pub fn back(&mut self) {
+        if self.picker.query.is_empty() { self.show(false, None) } else { self.search(String::new()) }
+    }
+
+    /// Start the chosen program.
+    pub fn launch(&mut self) {
+        let Some(app) = self.picker.chosen_app() else { return };
+        let command = match app.terminal {
+            true => format!("{} {}", self.config.apps.terminal, app.exec),
+            false => app.exec.clone(),
+        };
+        match umbriel::spawn(&command) {
+            Ok(()) => self.show(false, None),
+            Err(e) => self.trouble = Some(format!("Umbriel would not open it: {e}")),
+        }
+    }
+
+    /// Show icons or a list, and remember it. The chosen program stays chosen.
+    pub fn set_view(&mut self, icons: bool) {
+        (self.grid, self.remembered.icons) = (icons, icons);
+        self.remembered.save();
+        self.picker.rearrange(self.layout.places(icons));
+        self.place_highlight();
+        self.fetch_icons();
+    }
+
+    /// Tint the icons with the wallpaper's accent or not, and remember it.
+    pub fn set_tint(&mut self, on: bool) {
+        (self.tinted, self.remembered.tint) = (on, on);
+        self.remembered.save();
+    }
+
+    // ── Pointer ──────────────────────────────────────────────────────────────────────────────────
+
+    /// The pointer's place on the open panel.
+    fn pointer(&self) -> (f64, f64) {
+        let (x, y) = self.input.pointer;
+        let left = panel_left(self.motion.x.value, self.layout.panel.0, self.screen.width);
+        (x + self.margins.0 as f64 - left, y + self.margins.1 as f64 - self.motion.y.value)
+    }
+
+    fn pointed_app(&self) -> Option<usize> {
+        self.picker.at(self.picker.places.at(self.pointer())?).filter(|_| self.is_open())
+    }
+
+    pub fn pointer_enters(&mut self) {
+        let now = self.now();
+        self.motion.width.go(self.layout.hovered, self.feels.open, now);
+        // A panel that grows under a resting pointer must not choose something by itself.
+        if self.motion.open.value > 0.9 {
+            self.pointer_moves();
+        }
+        self.show_cursor();
+        self.draw();
+    }
+
+    pub fn pointer_leaves(&mut self) {
+        let now = self.now();
+        self.motion.width.go(self.layout.clock.0, self.feels.close, now);
+        if self.is_open() {
+            self.input.close_soon_without_keyboard(now + self.config.behaviour.close_after);
+        }
+        self.draw();
+    }
+
+    /// The program under the pointer becomes the chosen one.
+    pub fn pointer_moves(&mut self) {
+        if let Some(n) = self.pointed_app()
+            && n != self.picker.chosen
+        {
+            self.choose(n as isize - self.picker.chosen as isize);
+            self.draw();
+        }
+        self.show_cursor();
+    }
+
+    /// Hand, text or arrow: what a click here would do.
+    fn show_cursor(&mut self) {
+        use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape as Cursor;
+        let at = self.pointer();
+        let cursor = if !self.is_open() || self.pointed_app().is_some() || self.layout.switch_at(at).is_some()
+        {
+            Cursor::Pointer
+        } else if self.layout.is_field(at) {
+            Cursor::Text
+        } else {
+            Cursor::Default
+        };
+        self.input.show_cursor(cursor);
+    }
+
+    pub fn click(&mut self) {
+        if !self.is_open() {
+            self.show(true, None);
+        } else if let Some(n) = self.pointed_app() {
+            self.choose(n as isize - self.picker.chosen as isize);
+            self.launch();
+        } else {
+            match self.layout.switch_at(self.pointer()) {
+                Some(Switch::View) => self.set_view(!self.grid),
+                Some(Switch::Tint) => self.set_tint(!self.tinted),
+                None => {}
+            }
+        }
+        self.show_cursor();
+        self.draw();
+    }
+
+    /// Two fingers. Over the programs they move the choice, above them they push the panel shut.
+    pub fn scroll(&mut self, by: f64) {
+        let (now, open) = (self.now(), self.motion.open.value);
+        if self.push.is_none() {
+            if !self.is_open() {
+                return;
+            }
+            if self.picker.places.is_below_top(self.pointer().1) {
+                let rows = steps(&mut self.scrolled, by, self.picker.places.scroll);
+                if rows != 0 {
+                    self.choose(rows * self.picker.places.columns as isize);
+                    self.draw();
+                }
+                return;
+            }
+            if by <= 0.0 || self.swipe.is_some() {
+                return;
+            }
+        }
+        let distance = self.config.behaviour.swipe_distance;
+        let push = self.push.get_or_insert_with(|| Push { pull: Pull::scroll(open, distance), until: 0.0 });
+        push.until = now + SCROLL_END;
+        if let Verdict::Ours(open) = push.pull.add(now, 0.0, -by, open) {
+            self.follow(open);
+        }
+    }
+
+    // ── Swipes ───────────────────────────────────────────────────────────────────────────────────
+
+    pub fn swipe_begins(&mut self, fingers: u32) {
+        let ours = fingers > 0 && fingers == self.config.behaviour.fingers;
+        let distance = self.config.behaviour.swipe_distance;
+        self.swipe = ours.then(|| Pull::swipe(self.motion.open.value, distance));
+    }
+
+    pub fn swipe_moves(&mut self, side: f64, down: f64, time: f64) {
+        let now = self.now();
+        self.motion.open.tick(now);
+        let open = self.motion.open.value;
+        match self.swipe.as_mut().map(|s| s.add(time, side, down, open)) {
+            Some(Verdict::Ours(open)) => {
+                if self.picker.apps.is_empty() {
+                    self.prepare();
+                }
+                self.follow(open);
+            }
+            Some(Verdict::NotOurs) => self.swipe = None,
+            Some(Verdict::Undecided) | None => {}
+        }
+    }
+
+    pub fn swipe_ends(&mut self, cancelled: bool, time: f64) {
+        let open = self.motion.open.value;
+        if let Some((yes, speed)) = self.swipe.take().and_then(|s| s.end(time, open, cancelled)) {
+            self.land(yes, speed);
+        }
+    }
+
+    /// Exactly under the fingers; past either end it gives way less and less.
+    fn follow(&mut self, open: f64) {
+        self.motion.open.hold(rubber(open));
+        self.draw();
+    }
+
+    fn land(&mut self, open: bool, speed: f64) {
+        self.show(open, Some(speed));
+        self.motion.open.moving = true;
+        self.draw();
+    }
+
+    // ── Windows ──────────────────────────────────────────────────────────────────────────────────
+
+    /// What Umbriel had to say about windows and screens.
+    pub fn read_umbriel(&mut self) {
+        let before = (self.placed, self.hidden);
+        for news in self.umbriel.read() {
+            let now = self.now();
+            let feel = self.feels.open;
+            match news {
+                News::Opened(w) if w.can_fall_on(&self.here) => {
+                    self.motion.swell.kick(150.0, feel, now);
+                    let drop = Drop { from: self.mouth(), to: self.top_of(&w), start: now, home: false };
+                    self.drops.push(drop);
+                }
+                News::Closed(w) if w.can_fall_on(&self.here) => {
+                    let drop =
+                        Drop { from: self.top_of(&w), to: self.mouth(), start: now + 0.15, home: true };
+                    self.drops.push(drop);
+                }
+                News::Opened(_) | News::Closed(_) => {}
+                News::Moved => self.move_to_seat(),
+            }
+        }
+        if !self.drops.is_empty() && self.falling.is_none() {
+            self.open_fall_sheet();
+        }
+        // It found its place, or it has to hide or come back.
+        if (self.placed, self.hidden) != before {
+            self.draw();
+        }
+    }
+
+    /// Before Umbriel has said where the screens are there is no place to be. After a moment, guess.
+    pub fn place_if_needed(&mut self) {
+        if self.placed || (self.umbriel.screens.is_empty() && self.now() < 0.3) {
+            return;
+        }
+        if self.here.is_empty()
+            && let Some(screen) = self.umbriel.screens.first()
+        {
+            self.here = screen.name.clone();
+        }
+        self.move_to_seat();
+        self.draw();
+    }
+
+    pub fn is_placed(&self) -> bool {
+        self.placed
+    }
+
+    /// Hang at the top, or sit on the window in use.
+    pub fn move_to_seat(&mut self) {
+        if let Some(s) = self.umbriel.screens.iter().find(|s| s.name == self.here) {
+            self.screen = s.clone();
+        }
+        let window = self.umbriel.focused().filter(|w| w.output == self.here);
+        let seat = seat(self.sit, &self.screen, window, self.layout.clock, self.layout.top);
+        self.hidden = seat.hidden && !self.is_open();
+        if self.placed {
+            let now = self.now();
+            self.motion.x.go(seat.x, self.feels.open, now);
+            self.motion.y.go(seat.y, self.feels.open, now);
+        } else {
+            self.motion.x.hold(seat.x);
+            self.motion.y.hold(seat.y);
+            self.placed = true;
+        }
+    }
+
+    /// The bottom of the island, where drops leave and come home.
+    fn mouth(&self) -> (f64, f64) {
+        (self.motion.x.target, self.motion.y.target + self.layout.clock.1 + 1.0)
+    }
+
+    fn top_of(&self, w: &umbriel::Window) -> (f64, f64) {
+        (w.x - self.screen.x + w.w / 2.0, w.y - self.screen.y)
+    }
+
+    /// Drops need a piece of screen of their own, only while they fall. Clicks go through it.
+    fn open_fall_sheet(&mut self) {
+        let lowest = self.drops.iter().map(|d| d.from.1.max(d.to.1)).fold(0.0, f64::max) + 48.0;
+        let (width, height) = (self.screen.width, lowest.min(self.screen.height));
+        let sheet = Sheet::new(&self.tools, &self.qh, FALL, "island-fall", width, height, self.main.scale);
+        sheet.accept_input(&self.tools, &self.qh, None);
+        sheet.surface.commit();
+        self.falling = Some(sheet);
+    }
+
+    pub fn stop_falling(&mut self) {
+        self.falling = None;
+        self.drops.clear();
+    }
+
+    pub fn draw_fall(&mut self) {
+        let now = self.now();
+        let arrived = self.drops.iter().filter(|d| d.home && now >= d.start + FALL_SECONDS).count();
+        if arrived > 0 {
+            self.motion.swell.kick(110.0, self.feels.open, now);
+        }
+        // A drop that reached its window still spreads along the edge for a moment.
+        const SPREAD: f64 = 0.06;
+        self.drops.retain(|d| now < d.start + FALL_SECONDS + if d.home { 0.0 } else { SPREAD });
+        if self.drops.is_empty() {
+            self.falling = None;
+            return;
+        }
+        let Some(sheet) = self.falling.as_mut().filter(|s| s.ready && !s.waiting) else { return };
+        let (drops, body, line) = (&self.drops, self.theme.background, self.theme.line);
+        sheet.show(&self.tools, &self.qh, true, |c| {
+            for d in drops {
+                let t = (now - d.start) / FALL_SECONDS;
+                if t < 0.0 {
+                    continue;
+                }
+                if t >= 1.0 {
+                    let k = (t - 1.0) * FALL_SECONDS / SPREAD;
+                    let width = mix(18.0, 120.0, k);
+                    c.body(d.to.0 - width / 2.0, d.to.1 - 1.0, width, mix(12.0, 3.0, k), 6.0, body, 1.0 - k);
+                    continue;
+                }
+                let (x, y) = fall(d.from, d.to, t);
+                if t < 0.45 && !d.home {
+                    // The neck between island and drop, until it tears.
+                    let thick = 7.0 * (1.0 - t / 0.45);
+                    for k in (0..6).map(|i| i as f64 / 6.0) {
+                        let radius = thick * (1.0 - 0.6 * (k * std::f64::consts::PI).sin());
+                        c.dot(mix(d.from.0, x, k), mix(d.from.1, y, k), radius, body, 1.0);
+                    }
+                }
+                let radius = if d.home { mix(5.0, 9.0, t) } else { mix(10.0, 8.0, t) };
+                c.dot(x, y, radius + 1.0, line, 1.0);
+                c.dot(x, y, radius, body, 1.0);
+            }
+        });
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────────────────────────────
+
+    /// Show how it is now. While something moves, the screen asks for the next picture by itself.
+    pub fn draw(&mut self) {
+        if !self.main.ready || self.main.waiting || !self.placed {
+            return;
+        }
+        let now = self.now();
+        self.motion.tick(now);
+        let shape = self.place_sheet();
+        let moving = self.motion.is_moving();
+        let area = (!self.hidden).then_some(shape);
+        self.main.accept_input(&self.tools, &self.qh, area);
+
+        let view = View {
+            motion: &self.motion,
+            layout: &self.layout,
+            theme: &self.theme,
+            picker: &self.picker,
+            icons: &self.icons,
+            now: &clock::now(self.config.clock.hours),
+            figures: self.figures.as_ref().filter(|_| !self.dots),
+            grid: self.grid,
+            tinted: self.tinted,
+            names: self.config.apps.names,
+            icons_in_list: self.config.apps.icons_in_list,
+            trouble: self.trouble.as_deref(),
+        };
+        let (words, hidden) = (&mut self.words, self.hidden);
+        if let Some(words) = words {
+            words.sweep();
+        }
+        let shown = self.main.show(&self.tools, &self.qh, moving, |c| {
+            if !hidden {
+                view::draw(c, words.as_mut(), &view, shape);
+            }
+        });
+        if shown && !moving {
+            self.frames.last = None;
+        }
+    }
+
+    /// Put the piece of screen where the island is, and say where on it the island goes.
+    fn place_sheet(&mut self) -> Shape {
+        let m = &self.motion;
+        let open = m.open.value;
+        let closed = 1.0 - open.clamp(0.0, 1.0);
+        let swell = m.swell.value;
+        // Moving fast sideways makes it longer and flatter.
+        let hurry = (m.x.speed.abs() * 0.022).min(46.0);
+        let clock = (m.width.value + hurry + swell * 1.6, self.layout.clock.1 - hurry * 0.16 + swell);
+        let width = mix(clock.0, self.layout.panel.0, open).max(24.0);
+        let height = mix(clock.1, self.layout.panel.1, open).max(16.0);
+        let hanging = m.x.value - width / 2.0;
+        let left = mix(panel_left(m.x.value, width, self.screen.width), hanging, closed);
+        let top = m.y.value + closed * hurry * 0.08;
+
+        // The sheet moves in whole points, the island on it takes care of the rest.
+        let sheet_left = (left + width / 2.0 - self.layout.sheet.0 / 2.0).floor();
+        let sheet_top = (top - 6.0).floor();
+        let margins = (sheet_left as i32, sheet_top as i32);
+        if margins != self.margins {
+            self.margins = margins;
+            self.main.layer.set_margin(margins.1, 0, 0, margins.0);
+        }
+        Shape { x: left - sheet_left, y: top - sheet_top, width, height }
+    }
+
+    // ── Things that happen by themselves ─────────────────────────────────────────────────────────
+
+    /// Repeat keys, close when the keyboard is gone, let go of a scroll.
+    /// Returns how many milliseconds nothing more will happen.
+    pub fn alarms(&mut self) -> i32 {
+        let now = self.now();
+        let mut next = now + clock::until_next_minute() + 0.02;
+
+        if let Some(key) = self.input.repeated_key(now) {
+            self.key(key);
+        }
+        next = next.min(self.input.next_repeat());
+
+        if let Some(at) = self.input.close_at {
+            if now >= at {
+                self.input.close_at = None;
+                if self.swipe.is_some() || self.push.is_some() {
+                    self.input.close_at = Some(now + 0.1); // not from under the fingers
+                } else if self.is_open() && !self.input.focused {
+                    self.show(false, None);
+                    self.draw();
+                }
+            }
+            next = next.min(self.input.close_at.unwrap_or(next));
+        }
+
+        if let Some(push) = &self.push {
+            if now >= push.until {
+                let open = self.motion.open.value;
+                let end = push.pull.end(now - SCROLL_END, open, false);
+                self.push = None;
+                if let Some((yes, speed)) = end {
+                    self.land(yes, speed);
+                }
+            } else {
+                next = next.min(push.until);
+            }
+        }
+
+        if self.umbriel.fd().is_none() || !self.placed {
+            next = next.min(now + if self.placed { 1.0 } else { 0.05 });
+        }
+        if self.icons_are_coming() {
+            next = next.min(now + 0.016);
+        }
+        ((next - now) * 1000.0).ceil().clamp(0.0, 60_000.0) as i32
+    }
+}

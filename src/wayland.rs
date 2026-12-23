@@ -1,0 +1,456 @@
+//! Events from the screen, the pointer and the keyboard, passed on to the island.
+//!
+//! Wayland calls `event` once for everything that happens. Each one below does as little as possible:
+//! it remembers what it must and calls a method of `App`.
+
+use std::os::unix::fs::FileExt;
+
+use wayland_client::globals::GlobalListContents;
+use wayland_client::protocol::wl_keyboard::{self, KeyState, WlKeyboard};
+use wayland_client::protocol::wl_pointer::{self, WlPointer};
+use wayland_client::protocol::wl_surface::{self, WlSurface};
+use wayland_client::protocol::{
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+};
+use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
+    Shape as Cursor, WpCursorShapeDeviceV1,
+};
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{
+    self, WpFractionalScaleV1,
+};
+use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
+    self, KeyboardInteractivity, ZwlrLayerSurfaceV1,
+};
+use xkbcommon::xkb;
+
+use crate::app::{App, FALL, MAIN};
+use crate::sheet::Sheet;
+
+/// The left button, as Linux numbers it.
+const LEFT_BUTTON: u32 = 0x110;
+
+/// What the island knows about pointer and keyboard.
+pub struct Input {
+    pub pointer: (f64, f64),
+    over: bool,
+    /// Needed to change the cursor.
+    entered: u32,
+    cursor: Option<Cursor>,
+    cursors: Option<WpCursorShapeDeviceV1>,
+    pub cursor_manager: Option<WpCursorShapeManagerV1>,
+
+    keymap: Option<xkb::State>,
+    /// Keys a second, and milliseconds before the first repeat.
+    repeat: (i32, i32),
+    /// The key held down, and when it repeats.
+    held: Option<(u32, f64)>,
+    /// We have the keyboard.
+    pub focused: bool,
+    /// Asking firmly, until we have it.
+    firm: bool,
+    asked: KeyboardInteractivity,
+    /// The keyboard went elsewhere: close then.
+    pub close_at: Option<f64>,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input {
+            pointer: (0.0, 0.0),
+            over: false,
+            entered: 0,
+            cursor: None,
+            cursors: None,
+            cursor_manager: None,
+            keymap: None,
+            repeat: (25, 400),
+            held: None,
+            focused: false,
+            firm: false,
+            asked: KeyboardInteractivity::None,
+            close_at: None,
+        }
+    }
+}
+
+impl Input {
+    /// Take the keyboard, or give it back.
+    ///
+    /// Umbriel only hands it over when asked firmly. Once we have it we hold it loosely, so a click
+    /// elsewhere takes it away again, and that closes the panel.
+    pub fn take_keyboard(&mut self, yes: bool, sheet: &Sheet) {
+        self.close_at = None;
+        self.firm = yes && !self.focused;
+        if !yes {
+            self.held = None;
+        }
+        self.ask(yes, sheet);
+    }
+
+    fn ask(&mut self, yes: bool, sheet: &Sheet) {
+        let wanted = match (yes, self.firm) {
+            (false, _) => KeyboardInteractivity::None,
+            (true, true) => KeyboardInteractivity::Exclusive,
+            (true, false) => KeyboardInteractivity::OnDemand,
+        };
+        if wanted != self.asked {
+            self.asked = wanted;
+            sheet.layer.set_keyboard_interactivity(wanted);
+            sheet.surface.commit();
+        }
+    }
+
+    /// The pointer left. If the keyboard is not here either, nobody is using the panel.
+    pub fn close_soon_without_keyboard(&mut self, at: f64) {
+        if !self.focused {
+            self.close_at = self.close_at.or(Some(at));
+        }
+    }
+
+    pub fn show_cursor(&mut self, cursor: Cursor) {
+        if self.over
+            && self.cursor != Some(cursor)
+            && let Some(cursors) = &self.cursors
+        {
+            cursors.set_shape(self.entered, cursor);
+            self.cursor = Some(cursor);
+        }
+    }
+
+    /// The held key, if it is time for it again.
+    pub fn repeated_key(&mut self, now: f64) -> Option<u32> {
+        let (key, _) = self.held.filter(|(_, at)| now >= *at)?;
+        self.held = Some((key, now + 1.0 / self.repeat.0.max(1) as f64));
+        Some(key)
+    }
+
+    pub fn next_repeat(&self) -> f64 {
+        self.held.map_or(f64::MAX, |(_, at)| at)
+    }
+}
+
+impl Dispatch<WlPointer, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_pointer::{Axis, ButtonState, Event};
+        match event {
+            Event::Enter { serial, surface_x, surface_y, .. } => {
+                app.input.pointer = (surface_x, surface_y);
+                (app.input.over, app.input.entered, app.input.cursor) = (true, serial, None);
+                app.pointer_enters();
+            }
+            Event::Leave { .. } => {
+                app.input.over = false;
+                app.pointer_leaves();
+            }
+            Event::Motion { surface_x, surface_y, .. } => {
+                app.input.pointer = (surface_x, surface_y);
+                app.pointer_moves();
+            }
+            Event::Button { state: WEnum::Value(ButtonState::Pressed), button: LEFT_BUTTON, .. } => {
+                app.click()
+            }
+            Event::Axis { axis: WEnum::Value(Axis::VerticalScroll), value, .. } => app.scroll(value),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_keyboard::Event;
+        match event {
+            Event::Keymap { fd, size, .. } => {
+                // Every program gets the same open file, so its reading position is shared too: read
+                // from the start, wherever the last program left it.
+                let mut text = vec![0; size as usize];
+                match std::fs::File::from(fd).read_exact_at(&mut text, 0) {
+                    Ok(()) => app.input.keymap = keymap(&text),
+                    Err(e) => eprintln!("island: cannot read the keyboard's layout: {e}"),
+                }
+            }
+            Event::Enter { .. } => {
+                (app.input.focused, app.input.close_at) = (true, None);
+                if app.input.firm {
+                    app.input.firm = false;
+                    let open = app.is_open();
+                    app.input.ask(open, &app.main);
+                }
+            }
+            Event::Leave { .. } => {
+                (app.input.focused, app.input.held) = (false, None);
+                if app.is_open() {
+                    app.input.close_at = Some(app.now() + app.config.behaviour.close_after);
+                }
+            }
+            Event::Key { key, state: WEnum::Value(KeyState::Pressed), .. } => {
+                app.input.held = Some((key, app.now() + app.input.repeat.1 as f64 / 1000.0));
+                app.key(key);
+            }
+            Event::Key { key, .. } if app.input.held.is_some_and(|h| h.0 == key) => app.input.held = None,
+            Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
+                if let Some(state) = &mut app.input.keymap {
+                    state.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                }
+            }
+            Event::RepeatInfo { rate, delay } => app.input.repeat = (rate, delay),
+            _ => {}
+        }
+    }
+}
+
+fn keymap(text: &[u8]) -> Option<xkb::State> {
+    let text = String::from_utf8_lossy(text).trim_end_matches('\0').to_string();
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let format = xkb::KEYMAP_FORMAT_TEXT_V1;
+    let map = xkb::Keymap::new_from_string(&context, text, format, xkb::KEYMAP_COMPILE_NO_FLAGS);
+    if map.is_none() {
+        eprintln!("island: cannot understand the keyboard's layout, so typing will not work");
+    }
+    map.map(|m| xkb::State::new(&m))
+}
+
+impl App {
+    /// A key on the open panel. To add or change a key, this is the place.
+    #[allow(non_upper_case_globals)] // the names of keys come from xkb
+    pub fn key(&mut self, code: u32) {
+        use xkb::keysyms::*;
+        let Some(state) = &self.input.keymap else { return };
+        if !self.is_open() {
+            return;
+        }
+        let code = (code + 8).into(); // xkb counts from 8
+        let (key, text) = (state.key_get_one_sym(code).raw(), state.key_get_utf8(code));
+        let ctrl = state.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE);
+        let row = self.picker.places.columns as isize;
+        let page = row * self.picker.places.rows as isize;
+        match key {
+            KEY_Escape => self.back(),
+            KEY_Return | KEY_KP_Enter => self.launch(),
+            KEY_Tab => self.choose(1),
+            KEY_ISO_Left_Tab => self.choose(-1),
+            KEY_Right if self.grid => self.choose(1),
+            KEY_Left if self.grid => self.choose(-1),
+            KEY_Down => self.choose(row),
+            KEY_Up => self.choose(-row),
+            KEY_Page_Down => self.choose(page),
+            KEY_Page_Up => self.choose(-page),
+            KEY_BackSpace => self.erase(ctrl),
+            KEY_i if ctrl => self.set_view(!self.grid),
+            KEY_t if ctrl => self.set_tint(!self.tinted),
+            _ if !ctrl && !text.is_empty() && !text.chars().any(char::is_control) => {
+                self.search(format!("{}{text}", self.picker.query));
+            }
+            _ => return,
+        }
+        self.draw();
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for App {
+    fn event(
+        app: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(has) } = event {
+            if has.contains(wl_seat::Capability::Pointer) {
+                let pointer = seat.get_pointer(qh, ());
+                app.input.cursors =
+                    app.input.cursor_manager.as_ref().map(|m| m.get_pointer(&pointer, qh, ()));
+            }
+            if has.contains(wl_seat::Capability::Keyboard) {
+                seat.get_keyboard(qh, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
+    /// A screen was plugged in.
+    fn event(
+        app: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global { name, interface, version } = event
+            && interface == "wl_output"
+            && version >= 4
+        {
+            app.outputs.push((registry.bind(name, 4, qh, ()), String::new()));
+        }
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, ()> for App {
+    fn event(
+        app: &mut Self,
+        output: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event
+            && let Some(known) = app.outputs.iter_mut().find(|o| o.0 == *output)
+        {
+            known.1 = name;
+        }
+    }
+}
+
+impl Dispatch<WlSurface, u32> for App {
+    /// The island appeared on another screen.
+    fn event(
+        app: &mut Self,
+        _: &WlSurface,
+        event: wl_surface::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_surface::Event::Enter { output } = event
+            && *id == MAIN
+            && let Some((_, name)) = app.outputs.iter().find(|o| o.0 == output)
+            && app.here != *name
+        {
+            app.here = name.clone();
+            app.move_to_seat();
+            app.draw();
+        }
+    }
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, u32> for App {
+    fn event(
+        app: &mut Self,
+        layer: &ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_layer_surface_v1::Event::Configure { serial, .. } => {
+                layer.ack_configure(serial);
+                if *id == MAIN {
+                    app.main.ready = true;
+                    app.draw();
+                } else if let Some(sheet) = &mut app.falling {
+                    sheet.ready = true;
+                    app.draw_fall();
+                }
+            }
+            zwlr_layer_surface_v1::Event::Closed if *id == MAIN => app.quit = true,
+            zwlr_layer_surface_v1::Event::Closed => app.stop_falling(),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WpFractionalScaleV1, u32> for App {
+    fn event(
+        app: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            let scale = scale as f64 / 120.0; // it comes in 120ths
+            if *id == MAIN {
+                app.main.scale = scale;
+                app.fetch_icons();
+                app.draw();
+            } else if let Some(sheet) = &mut app.falling {
+                sheet.scale = scale;
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_buffer::WlBuffer, (u32, u32, usize)> for App {
+    /// The screen has finished with a picture. If one was waiting for it, draw now.
+    fn event(
+        app: &mut Self,
+        _: &wl_buffer::WlBuffer,
+        _: wl_buffer::Event,
+        (id, turn, i): &(u32, u32, usize),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if *id == MAIN {
+            if app.main.freed(*turn, *i) {
+                app.draw();
+            }
+        } else if app.falling.as_mut().is_some_and(|s| s.freed(*turn, *i)) {
+            app.draw_fall();
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, u32> for App {
+    /// Time for the next picture.
+    fn event(
+        app: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let wl_callback::Event::Done { callback_data: time } = event else { return };
+        if *id == FALL {
+            if let Some(sheet) = &mut app.falling {
+                sheet.waiting = false;
+            }
+            app.draw_fall();
+            return app.draw();
+        }
+        if let Some(last) = app.frames.last {
+            app.frames.shown += 1;
+            // At 60 pictures a second, more than 25 ms means that one was missed.
+            app.frames.late += (time.wrapping_sub(last) > 25) as u32;
+        }
+        app.frames.last = Some(time);
+        app.main.waiting = false;
+        app.draw();
+    }
+}
+
+// These never say anything we need.
+delegate_noop!(App: ignore wl_shm::WlShm);
+delegate_noop!(App: wl_compositor::WlCompositor);
+delegate_noop!(App: wl_shm_pool::WlShmPool);
+delegate_noop!(App: wl_region::WlRegion);
+delegate_noop!(App: ZwlrLayerShellV1);
+delegate_noop!(App: WpViewporter);
+delegate_noop!(App: WpViewport);
+delegate_noop!(App: WpFractionalScaleManagerV1);
+delegate_noop!(App: WpCursorShapeManagerV1);
+delegate_noop!(App: WpCursorShapeDeviceV1);

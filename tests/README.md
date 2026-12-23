@@ -1,0 +1,32 @@
+# Tests
+
+```sh
+nix-shell --run tests/all        # everything, about a minute after the first build
+nix-shell --run 'cargo test'     # only the ones without a screen, a second
+```
+
+The logic has unit tests, at the end of each file in `src/`.
+
+The rest is tested like a person would use it: `tests/run` starts a hidden Umbriel with a screen that exists only in memory, and the tests type, point, swipe and look at the result. They never touch your screen, your settings or your running island. You need Umbriel and Alacritty installed.
+
+| Test | What it covers |
+|---|---|
+| `use.py` | typing, losing the keyboard, opening programs, swipes, nonsense, smoothness, memory, rest |
+| `touch.py` | pointer and two fingers, over a window that wants the focus too |
+| `icons.py` | list and icons, tint, settings and wallpaper that change while it runs, mistakes in the settings |
+| `again.py` | typing still works after the island restarts |
+
+One test, or your own command, in the hidden screen:
+
+```sh
+nix-shell --run 'tests/run python3 tests/touch.py target/release/island'
+```
+
+Pictures of the panel in every look, to see a change with your own eyes:
+
+```sh
+mkdir -p /tmp/looks
+nix-shell --run 'tests/run python3 tests/icons.py target/release/island /tmp/looks'
+```
+
+To add a check, put a line `check("what should be true", result)` in one of them. `helpers.py` has the keys, the pointer and the measuring. Watch it fail once before you make it pass.

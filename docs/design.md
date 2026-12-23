@@ -48,6 +48,12 @@ Reserved and professional, poppy and minimal (the owner's words, 23 December).
 - Everything hangs from two edges, 28 from the sides. Corners fit inside each other: 28 outside, 16 between, 12 inside.
 - Few words. Text 15, never below 12. Contrast 7:1 for main text, 4.5:1 for the rest.
 
+## Pointer and choice
+- The program under the pointer is the chosen one. The highlight is within half a place of it at once and hops the rest; it never trails (the owner: "it feels like it's chasing you").
+- Two fingers over the programs move the choice a row at a time, both ways. Above them they push the island shut.
+- Programs show as a list or as icons: the word at the bottom right, Ctrl+I, or `apps icons` / `apps list`. Remembered in ~/.local/state/island/apps.
+- From gpui-kit (Apache-2.0) only ideas are used, no code: small scroll movements add up, and a highlight keeps its shape and moves. The island stays on stable Rust.
+
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open launcher`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these through a tiny program that writes one line to a socket.
 

@@ -8,8 +8,9 @@ license = "MIT"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 swash = "0.2"
+resvg = { version = "0.51", default-features = false }
 xkbcommon = { version = "0.9", default-features = false }
 input = { version = "0.10", default-features = false, features = ["udev"] }
 serde_json = "1"

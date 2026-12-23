@@ -1,7 +1,7 @@
 //! The island: one clock that becomes whatever is needed.
 //!   island                  run it
 //!   island msg FUNCTION     call one of its functions, from a key, a corner or a script
-mod apps; mod fingers; mod paint; mod seat; mod sheet; mod spring; mod umbriel;
+mod apps; mod fingers; mod icons; mod paint; mod seat; mod sheet; mod spring; mod umbriel;
 use paint::{Canvas, Rgb, Words, mix};
 use seat::{PANEL, REST, fall, panel_left, seat};
 use sheet::{Sheet, Tools};
@@ -14,17 +14,19 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::ZwlrLa
 use xkbcommon::xkb;
 
 /// Everything the island can do has a name.
-const FUNCTIONS: &[(&str, &str)] = &[("open", "open the panel, ready to type"), ("close", "back to a clock"), ("toggle", "open or close"), ("sit", "sit on the window in use: on, off, or nothing to change"), ("look", "the figures: clean or dots"), ("type", "open and type this"), ("state", "say how it is, for scripts"), ("help", "this list"), ("quit", "stop")];
+const FUNCTIONS: &[(&str, &str)] = &[("open", "open the panel, ready to type"), ("close", "back to a clock"), ("toggle", "open or close"), ("sit", "sit on the window in use: on, off, or nothing to change"), ("look", "the figures: clean or dots"), ("apps", "show the programs as: icons, list, or nothing to change"), ("type", "open and type this"), ("state", "say how it is, for scripts"), ("help", "this list"), ("quit", "stop")];
 const MAIN: u32 = 0; const FALL: u32 = 1;
 const SIZE: (f64, f64) = (624.0, 516.0);
 const FALL_SECONDS: f64 = 0.16; // the pour effect in umbriel/pour waits exactly this long
 const REACH: f64 = 300.0; // finger travel from clock to panel, the same as Umbriel's own gestures
 
 const HOP: spring::Feel = (0.5, 2400.0); // the highlight is already half a row away, hops on and settles
-/// The place in the list at this point of the panel, counted from the first one shown.
-fn row_at((x, y): (f64, f64)) -> Option<usize> { let n = ((y - LIST) / ROW).floor(); ((16.0..PANEL.0 - 16.0).contains(&x) && (0.0..ROWS as f64).contains(&n)).then_some(n as usize) }
+/// The place at this point of the panel, counted from the first one shown.
+fn place_at((x, y): (f64, f64), l: &Lay) -> Option<usize> { let (c, r) = (((x - 16.0) / l.w).floor(), ((y - LIST) / l.h).floor()); ((0.0..l.cols as f64).contains(&c) && (0.0..l.rows as f64).contains(&r)).then_some(r as usize * l.cols + c as usize) }
+/// The word at the bottom right that changes list to icons and back.
+fn on_switch((x, y): (f64, f64)) -> bool { (PANEL.0 - 92.0..PANEL.0 - 16.0).contains(&x) && (392.0..428.0).contains(&y) }
 /// Small finger movements add up until they are worth a row; turning round starts afresh.
-fn rolled(sum: &mut f64, by: f64) -> isize { if !by.is_finite() { return 0; } if *sum * by < 0.0 { *sum = 0.0; } *sum += by; let n = (*sum / STEP).trunc(); *sum -= n * STEP; n as isize }
+fn rolled(sum: &mut f64, by: f64, step: f64) -> isize { if !by.is_finite() { return 0; } if *sum * by < 0.0 { *sum = 0.0; } *sum += by; let n = (*sum / step).trunc(); *sum -= n * step; n as isize }
 
 struct Drop { from: (f64, f64), to: (f64, f64), start: f64, home: bool }
 struct Theme { ink: Rgb, dim: Rgb, accent: Rgb }
@@ -36,6 +38,7 @@ pub struct App {
     umbriel: Umbriel, screen: (f64, f64, f64, f64), outputs: Vec<(wl_output::WlOutput, String)>, here: String,
     keys: Option<(xkb::State, i32, i32)>, held: Option<(u32, f64)>, hover: bool, pointer: (f64, f64), focus: bool, firm: bool, lost: Option<f64>, asked: KeyboardInteractivity,
     pull: Option<Pull>, push: Option<Pull>, dead: bool,
+    icons: icons::Icons, grid: bool, side: Spring,
     pick: Spring, pop: Spring, roll: f64, shapes: Option<WpCursorShapeManagerV1>, hand: Option<WpCursorShapeDeviceV1>, entered: u32, shape: Option<Shape>,
 }
 /// Fingers on the island: from where, how far, and how fast lately.
@@ -52,22 +55,26 @@ impl App {
     fn show(&mut self, yes: bool, speed: Option<f64>) {
         let now = self.now(); if let Some(v) = speed { self.open.speed = v; }
         if yes && !self.is_open() { self.query.clear(); self.search(); if self.apps.is_empty() { self.apps = apps::all(); self.search(); } }
-        self.open.go(if yes { 1.0 } else { 0.0 }, if yes { BOUNCE } else { CALM }, now); self.keyboard(yes); if !yes { self.held = None; self.apps = vec![]; self.found = vec![]; }
+        self.open.go(if yes { 1.0 } else { 0.0 }, if yes { BOUNCE } else { CALM }, now); self.keyboard(yes); self.pictures(); if !yes { self.held = None; self.apps = vec![]; self.found = vec![]; }
     }
     /// Umbriel hands over the keyboard only when asked firmly; after that a soft hold lets go when you click elsewhere.
     fn keyboard(&mut self, yes: bool) { (self.firm, self.lost) = (yes && !self.focus, None); self.ask(yes); }
     fn ask(&mut self, open: bool) { let k = if !open { KeyboardInteractivity::None } else if self.firm { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::OnDemand }; if k != self.asked { self.asked = k; self.main.layer.set_keyboard_interactivity(k); self.main.surface.commit(); } }
-    fn search(&mut self) { self.found = apps::find(&self.apps, &self.query); (self.chosen, self.top, self.roll) = (0, 0, 0.0); self.pick.hold(0.0); }
-    fn choose(&mut self, by: isize) { if self.found.is_empty() { return; } self.chosen = self.chosen.saturating_add_signed(by).min(self.found.len() - 1); self.top = self.top.clamp(self.chosen.saturating_sub(ROWS - 1), self.chosen); }
+    fn search(&mut self) { self.found = apps::find(&self.apps, &self.query); (self.chosen, self.top, self.roll) = (0, 0, 0.0); self.pick.hold(0.0); self.side.hold(0.0); }
+    fn choose(&mut self, by: isize) { if self.found.is_empty() { return; } self.chosen = self.chosen.saturating_add_signed(by).min(self.found.len() - 1); let l = self.lay(); let row = self.chosen / l.cols; self.top = (self.top / l.cols).clamp(row.saturating_sub(l.rows - 1), row) * l.cols; }
+    fn lay(&self) -> &'static Lay { if self.grid { &GRID } else { &ROWS } }
+    fn pictures(&mut self) { if self.grid && self.is_open() { let px = (ICON * self.main.scale).round() as u32; self.icons.want(self.apps.iter().map(|a| a.icon.as_str()), px); } }
+    /// List or icons. It is remembered; the chosen program stays chosen.
+    fn arrange(&mut self, grid: bool) { self.grid = grid; self.top = 0; self.roll = 0.0; self.choose(0); let l = self.lay(); let n = self.chosen - self.top.min(self.chosen); self.pick.hold((n / l.cols) as f64); self.side.hold((n % l.cols) as f64); self.pictures(); let m = memory(); if let Some(d) = m.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(m, if grid { "icons\n" } else { "list\n" }); }
     fn run(&mut self) { let Some(a) = self.found.get(self.chosen).map(|i| &self.apps[*i]) else { return }; let c = if a.terminal { format!("alacritty -e {}", a.exec) } else { a.exec.clone() }; match umbriel::spawn(&c) { Ok(()) => { self.trouble = None; self.show(false, None) } Err(e) => self.trouble = Some(format!("Umbriel would not open it: {e}")) } }
 
     /// Where the pointer is on the open panel, and the row under it.
     fn spot(&self) -> (f64, f64) { (self.pointer.0 + self.margins.0 as f64 - panel_left(self.x.value, PANEL.0, self.screen.2), self.pointer.1 + self.margins.1 as f64 - self.y.value) }
-    fn row(&self) -> Option<usize> { let i = self.top + row_at(self.spot())?; (self.is_open() && i < self.found.len()).then_some(i) }
+    fn row(&self) -> Option<usize> { let i = self.top + place_at(self.spot(), self.lay())?; (self.is_open() && i < self.found.len()).then_some(i) }
     /// The pointer moved: the row under it is the chosen one, and the pointer says what a click would do.
     fn aim(&mut self) { if let Some(i) = self.row() && i != self.chosen { self.chosen = i; self.draw(); } self.cursor(); }
     fn cursor(&mut self) {
-        let (x, y) = self.spot(); let want = if !self.is_open() || self.row().is_some() { Shape::Pointer } else if (16.0..PANEL.0 - 16.0).contains(&x) && (88.0..134.0).contains(&y) { Shape::Text } else { Shape::Default };
+        let (x, y) = self.spot(); let want = if !self.is_open() || self.row().is_some() || on_switch((x, y)) { Shape::Pointer } else if (16.0..PANEL.0 - 16.0).contains(&x) && (88.0..134.0).contains(&y) { Shape::Text } else { Shape::Default };
         if self.hover && self.shape != Some(want) && let Some(h) = &self.hand { h.set_shape(self.entered, want); self.shape = Some(want); }
     }
 
@@ -106,16 +113,16 @@ impl App {
 
     fn draw(&mut self) {
         if !self.main.ready || self.main.waiting || !self.placed { return; }
-        let now = self.now(); let to = (self.chosen - self.top) as f64; if to != self.pick.target { self.pick.hop(to, 0.5, HOP, now); self.pop.kick(70.0, HOP, now); }
-        for s in [&mut self.open, &mut self.x, &mut self.y, &mut self.swell, &mut self.wide, &mut self.pick, &mut self.pop] { s.tick(now); }
+        let now = self.now(); let (n, l) = (self.chosen - self.top, self.lay()); let to = ((n / l.cols) as f64, (n % l.cols) as f64); if to != (self.pick.target, self.side.target) { self.pick.hop(to.0, 0.5, HOP, now); self.side.hop(to.1, 0.5, HOP, now); self.pop.kick(70.0, HOP, now); }
+        for s in [&mut self.open, &mut self.x, &mut self.y, &mut self.swell, &mut self.wide, &mut self.pick, &mut self.side, &mut self.pop] { s.tick(now); }
         let p = self.open.value; let k = p.clamp(0.0, 1.0); let hurry = (self.x.speed.abs() * 0.022).min(46.0); let swell = self.swell.value;
         let (w, h) = (mix(self.wide.value + hurry + swell * 1.6, PANEL.0, p).max(24.0), mix(REST.1 - hurry * 0.16 + swell, PANEL.1, p).max(16.0));
         let left = mix(self.x.value - w / 2.0, panel_left(self.x.value, w, self.screen.2), k); let top = self.y.value + (1.0 - k) * hurry * 0.08;
         let (mx, my) = ((left + w / 2.0 - SIZE.0 / 2.0).floor(), (top - 6.0).floor()); let margins = (mx as i32, my as i32); let (x, y) = (left - mx, top - my);
         if margins != self.margins { self.margins = margins; self.main.layer.set_margin(margins.1, 0, 0, margins.0); }
-        let moving = self.open.moving || self.x.moving || self.y.moving || self.swell.moving || self.wide.moving || self.pick.moving || self.pop.moving;
+        let moving = self.open.moving || self.x.moving || self.y.moving || self.swell.moving || self.wide.moving || self.pick.moving || self.side.moving || self.pop.moving;
         let r = self.tools.compositor.create_region(&self.qh, ()); if !self.hidden { r.add(x as i32, y as i32, w as i32, h as i32); } self.main.surface.set_input_region(Some(&r)); r.destroy();
-        let (hour, minute, day, date) = clock(); let App { main, tools, qh, words, theme, apps, found, top: first, query, trouble, hidden, sit, figures, dots, pick, pop, .. } = self;
+        let (hour, minute, day, date) = clock(); let App { main, tools, qh, words, theme, apps, found, top: first, query, trouble, hidden, figures, dots, pick, side, pop, icons, grid, .. } = self;
         if let Some(w) = words { w.sweep(); }
         let shown = main.show(tools, qh, moving, |c| {
             if *hidden { return; }
@@ -128,7 +135,7 @@ impl App {
             }
             let Some(f) = words else { return }; let clip = [x + 6.0, y + 2.0, x + w - 6.0, y + h - 2.0];
             let hint = ((w - 130.0) / 60.0).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0); if hint > 0.0 && p < 0.2 { c.text(f, &date[..], x + 82.0, y + 7.0, 13.0, theme.dim, hint, clip); }
-            let a = ((p - 0.3) / 0.5).clamp(0.0, 1.0); if a > 0.0 { panel(c, f, theme, x, y, a, clip, &Panel { day: &day, date: &date, query, apps, found, pick: pick.value, pop: pop.value, first: *first, trouble: trouble.as_deref(), sit: *sit }); }
+            let a = ((p - 0.3) / 0.5).clamp(0.0, 1.0); if a > 0.0 { panel(c, f, theme, x, y, a, clip, &Panel { day: &day, date: &date, query, apps, found, pick: pick.value, pop: pop.value, first: *first, trouble: trouble.as_deref(), side: side.value, icons, grid: *grid }); }
         });
         if shown && !moving { self.last = None; }
     }
@@ -139,9 +146,10 @@ impl App {
             "open" => self.show(true, None), "close" => self.show(false, None), "toggle" => { let o = self.is_open(); self.show(!o, None) }
             "sit" => { self.sit = match rest { "on" => true, "off" => false, "" => !self.sit, _ => return "sit takes on, off or nothing".into() }; self.go_home_or_sit(); }
             "look" => match rest { "clean" => self.dots = false, "dots" => self.dots = true, _ => return "look takes clean or dots".into() },
+            "apps" => { let g = match rest { "icons" => true, "list" => false, "" => !self.grid, _ => return "apps takes icons, list or nothing".into() }; self.arrange(g); }
             "type" => { if !self.is_open() { self.show(true, None); } self.query = rest.into(); self.search(); }
             "finger" => self.finger(rest),
-            "state" => { let n = self.now(); self.open.tick(n); let s = serde_json::json!({"open": self.open.value, "x": self.x.value, "y": self.y.value, "sit": self.sit, "keyboard": self.focus, "found": self.found.iter().take(5).map(|i| self.apps[*i].name.clone()).collect::<Vec<_>>(), "query": self.query, "chosen": self.chosen, "falling": self.drops.len(), "frames": self.late.0, "late": self.late.1, "screen": self.here, "trouble": self.trouble}); return s.to_string(); }
+            "state" => { let n = self.now(); self.open.tick(n); let s = serde_json::json!({"open": self.open.value, "x": self.x.value, "y": self.y.value, "sit": self.sit, "keyboard": self.focus, "found": self.found.iter().take(5).map(|i| self.apps[*i].name.clone()).collect::<Vec<_>>(), "query": self.query, "chosen": self.chosen, "grid": self.grid, "pictures": !self.icons.waiting(), "falling": self.drops.len(), "frames": self.late.0, "late": self.late.1, "screen": self.here, "trouble": self.trouble}); return s.to_string(); }
             "help" => return FUNCTIONS.iter().map(|(n, d)| format!("{n:8} {d}")).collect::<Vec<_>>().join("\n"), "quit" => self.dead = true,
             _ => return format!("no function called {f:?}; try: island msg help"),
         }
@@ -166,17 +174,18 @@ impl App {
     #[allow(non_upper_case_globals)]
     fn key(&mut self, code: u32) {
         let Some((state, ..)) = &self.keys else { return }; let c = (code + 8).into(); let (sym, text) = (state.key_get_one_sym(c), state.key_get_utf8(c)); let ctrl = state.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE);
-        if !self.is_open() { return; } use xkb::keysyms::*;
+        if !self.is_open() { return; } use xkb::keysyms::*; let l = self.lay();
         match sym.raw() {
             KEY_Escape => if self.query.is_empty() { self.show(false, None) } else { self.query.clear(); self.search() }, KEY_Return | KEY_KP_Enter => self.run(),
-            KEY_Down | KEY_Tab => self.choose(1), KEY_Up | KEY_ISO_Left_Tab => self.choose(-1), KEY_Page_Down => self.choose(ROWS as isize), KEY_Page_Up => self.choose(-(ROWS as isize)),
+            KEY_Tab => self.choose(1), KEY_ISO_Left_Tab => self.choose(-1), KEY_Right if self.grid => self.choose(1), KEY_Left if self.grid => self.choose(-1),
+            KEY_Down => self.choose(l.cols as isize), KEY_Up => self.choose(-(l.cols as isize)), KEY_Page_Down => self.choose((l.rows * l.cols) as isize), KEY_Page_Up => self.choose(-((l.rows * l.cols) as isize)), KEY_i if ctrl => self.arrange(!self.grid),
             KEY_BackSpace => { if ctrl { let t = self.query.trim_end(); let n = t.rfind(' ').map_or(0, |i| i + 1); self.query.truncate(n); } else { self.query.pop(); } self.search() }
             _ if !ctrl && !text.is_empty() && !text.chars().any(char::is_control) => { self.trouble = None; self.query += &text; self.search() } _ => return,
         } self.draw();
     }
     fn click(&mut self) {
         if !self.is_open() { return self.show(true, None); }
-        if let Some(i) = self.row() { self.chosen = i; self.run(); }
+        if let Some(i) = self.row() { self.chosen = i; self.run(); } else if on_switch(self.spot()) { self.arrange(!self.grid); }
     }
     /// Everything that happens by itself. Returns how long nothing will.
     fn alarms(&mut self) -> i32 {
@@ -189,8 +198,12 @@ impl App {
     }
 }
 
-const ROWS: usize = 6; const ROW: f64 = 40.0; const LIST: f64 = 146.0; const STEP: f64 = 20.0; const EDGE: f64 = 28.0; const HOVER: f64 = 184.0;
-struct Panel<'a> { day: &'a str, date: &'a str, query: &'a str, apps: &'a [apps::App], found: &'a [usize], pick: f64, pop: f64, first: usize, trouble: Option<&'a str>, sit: bool }
+const ROW: f64 = 40.0; const ICON: f64 = 44.0;
+/// How the programs are laid out below LIST: how many beside and below each other, and how big a place is.
+struct Lay { cols: usize, rows: usize, w: f64, h: f64, step: f64 }
+const ROWS: Lay = Lay { cols: 1, rows: 6, w: PANEL.0 - 32.0, h: ROW, step: 20.0 }; const GRID: Lay = Lay { cols: 6, rows: 3, w: (PANEL.0 - 32.0) / 6.0, h: 80.0, step: 40.0 };
+ const LIST: f64 = 146.0; const EDGE: f64 = 28.0; const HOVER: f64 = 184.0;
+struct Panel<'a> { day: &'a str, date: &'a str, query: &'a str, apps: &'a [apps::App], found: &'a [usize], pick: f64, pop: f64, first: usize, trouble: Option<&'a str>, side: f64, icons: &'a icons::Icons, grid: bool }
 #[allow(clippy::too_many_arguments)]
 fn panel(c: &mut Canvas, f: &mut Words, t: &Theme, x: f64, y: f64, a: f64, clip: [f64; 4], p: &Panel) {
     let right = clip[2] + 6.0; let full = (right - x - 32.0).max(0.0); let end = right - EDGE; // everything hangs from two edges
@@ -198,15 +211,28 @@ fn panel(c: &mut Canvas, f: &mut Words, t: &Theme, x: f64, y: f64, a: f64, clip:
     if y + 136.0 < clip[3] { c.body(x + 16.0, y + 88.0, full, 46.0, 12.0, [0x17; 3], a); }
     let wide = if p.query.is_empty() { c.text(f, "Search", x + EDGE + 6.0, y + 100.0, 16.0, [0x8a; 3], a, clip); 0.0 } else { c.text(f, p.query, x + EDGE, y + 100.0, 16.0, t.ink, a, clip); f.width(p.query, 16.0, c.scale) + 1.0 };
     let caret = x + EDGE + wide; if caret < end && y + 122.0 < clip[3] { c.flat(caret, y + 101.0, 2.0, 20.0, t.accent, a); }
-    let top = y + LIST + p.pick * ROW; if !p.found.is_empty() && top + ROW <= clip[3] { let g = p.pop.clamp(-2.0, 2.0); c.body(x + 16.0 - g, top - g, full + 2.0 * g, ROW - 2.0 + 2.0 * g, 12.0 + g, t.accent, a); }
-    for (n, i) in p.found.iter().skip(p.first).take(ROWS).enumerate() {
-        let top = y + LIST + n as f64 * ROW; if top + ROW > clip[3] { break; } let on = (n as f64 - p.pick).abs() < 0.5; let ink = if on { paint::on(t.accent) } else { t.ink };
-        if on { let w = f.width("Enter", 12.0, c.scale); c.text(f, "Enter", end - w, top + 11.0, 12.0, ink, a, clip); }
-        c.text(f, &p.apps[*i].name, x + EDGE, top + 9.0, 15.0, ink, a, [clip[0], clip[1], if on { end - 48.0 } else { end }, clip[3]]);
+    if p.grid { grid(c, f, t, x, y, a, clip, p); } else {
+        let top = y + LIST + p.pick * ROW; if !p.found.is_empty() && top + ROW <= clip[3] { let g = p.pop.clamp(-2.0, 2.0); c.body(x + 16.0 - g, top - g, full + 2.0 * g, ROW - 2.0 + 2.0 * g, 12.0 + g, t.accent, a); }
+        for (n, i) in p.found.iter().skip(p.first).take(ROWS.rows).enumerate() {
+            let top = y + LIST + n as f64 * ROW; if top + ROW > clip[3] { break; } let on = (n as f64 - p.pick).abs() < 0.5; let ink = if on { paint::on(t.accent) } else { t.ink };
+            if on { let w = f.width("Enter", 12.0, c.scale); c.text(f, "Enter", end - w, top + 11.0, 12.0, ink, a, clip); }
+            c.text(f, &p.apps[*i].name, x + EDGE, top + 9.0, 15.0, ink, a, [clip[0], clip[1], if on { end - 48.0 } else { end }, clip[3]]);
+        }
     }
     if p.found.is_empty() && !p.query.is_empty() { c.text(f, "Nothing by that name", x + EDGE, y + LIST + 9.0, 15.0, t.dim, a, clip); }
-    match p.trouble { Some(e) => c.text(f, e, x + EDGE, y + 402.0, 12.0, [0xff, 0x6a, 0x6a], a, clip), None => c.text(f, "Esc to go back", x + EDGE, y + 402.0, 12.0, t.dim, a, clip) };
-    if p.sit { let w = f.width("On windows", 12.0, c.scale); c.text(f, "On windows", end - w, y + 402.0, 12.0, t.dim, a, clip); }
+    let other = if p.grid { "List" } else { "Icons" }; let w = f.width(other, 12.0, c.scale); c.text(f, other, end - w, y + 402.0, 12.0, t.dim, a, clip);
+    let short = [clip[0], clip[1], end - 64.0, clip[3]]; let name = p.found.get(p.first + (p.pick.round() * GRID.cols as f64 + p.side.round()).max(0.0) as usize).filter(|_| p.grid);
+    match (p.trouble, name) { (Some(e), _) => c.text(f, e, x + EDGE, y + 402.0, 12.0, [0xff, 0x6a, 0x6a], a, short), (_, Some(i)) => c.text(f, &p.apps[*i].name, x + EDGE, y + 399.0, 15.0, t.ink, a, short), _ => c.text(f, "Esc to go back", x + EDGE, y + 402.0, 12.0, t.dim, a, short) };
+}
+/// Only pictures; the chosen one stands on the accent and its name is at the bottom.
+#[allow(clippy::too_many_arguments)]
+fn grid(c: &mut Canvas, f: &mut Words, t: &Theme, x: f64, y: f64, a: f64, clip: [f64; 4], p: &Panel) {
+    let l = &GRID; let tile = 68.0; let at = |col: f64, row: f64, size: f64| (x + 16.0 + (col + 0.5) * l.w - size / 2.0, y + LIST + (row + 0.5) * l.h - size / 2.0); let fits = |q: (f64, f64), size: f64| q.0 + size <= clip[2] && q.1 + size <= clip[3];
+    let g = p.pop.clamp(-3.0, 3.0); let q = at(p.side, p.pick, tile + 2.0 * g); if !p.found.is_empty() && fits(q, tile) { c.body(q.0, q.1, tile + 2.0 * g, tile + 2.0 * g, 18.0 + g, t.accent, a); }
+    for (n, i) in p.found.iter().skip(p.first).take(l.cols * l.rows).enumerate() {
+        let q = at((n % l.cols) as f64, (n / l.cols) as f64, ICON); if !fits(q, ICON + 8.0) { continue; } let app = &p.apps[*i];
+        if let Some(i) = p.icons.get(&app.icon) { c.picture(i, q.0, q.1, a); } else { c.body(q.0, q.1, ICON, ICON, 12.0, [0x26; 3], a); let s: String = app.name.chars().take(1).flat_map(char::to_uppercase).collect(); let w = f.width(&s, 20.0, c.scale); c.text(f, &s, q.0 + (ICON - w) / 2.0, q.1 + 9.0, 20.0, t.ink, a, clip); }
+    }
 }
 fn clock() -> (u32, u32, String, String) {
     let mut now = 0; let mut t: libc::tm = unsafe { std::mem::zeroed() }; unsafe { libc::time(&mut now); libc::localtime_r(&now, &mut t); }
@@ -239,7 +265,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App { fn event(a: &mut Self, _: &wl
     wl_pointer::Event::Motion { surface_x, surface_y, .. } => { a.pointer = (surface_x, surface_y); a.aim(); }
     wl_pointer::Event::Button { state: WEnum::Value(wl_pointer::ButtonState::Pressed), button: 0x110, .. } => { a.click(); a.cursor(); a.draw(); }
     wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } if a.is_open() || a.push.is_some() => { // over the list two fingers move the choice, both ways; above it they push the island shut, and it follows them
-        if a.push.is_none() && a.spot().1 >= LIST { let n = rolled(&mut a.roll, value); if n != 0 { a.choose(n); a.draw(); } return; } if a.push.is_none() && value > 0.0 && a.pull.is_none() || a.push.is_some() { let v = a.open.value; let p = a.push.get_or_insert_with(|| Pull::new(v, true)); p.add(now, -value); p.until = now + 0.06; let v = rubber(p.start + p.way / REACH); a.open.value = v; a.open.moving = false; a.draw(); } }
+        if a.push.is_none() && a.spot().1 >= LIST { let l = a.lay(); let n = rolled(&mut a.roll, value, l.step); if n != 0 { a.choose(n * l.cols as isize); a.draw(); } return; } if a.push.is_none() && value > 0.0 && a.pull.is_none() || a.push.is_some() { let v = a.open.value; let p = a.push.get_or_insert_with(|| Pull::new(v, true)); p.add(now, -value); p.until = now + 0.06; let v = rubber(p.start + p.way / REACH); a.open.value = v; a.open.moving = false; a.draw(); } }
     _ => {} } } }
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for App { fn event(a: &mut Self, _: &wl_keyboard::WlKeyboard, e: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) { match e {
     wl_keyboard::Event::Keymap { fd, size, .. } => { let mut t = vec![]; if fs::File::from(fd).take(size as u64).read_to_end(&mut t).is_ok() { let t = String::from_utf8_lossy(&t).trim_end_matches('\0').to_string(); let c = xkb::Context::new(xkb::CONTEXT_NO_FLAGS); if let Some(m) = xkb::Keymap::new_from_string(&c, t, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS) { let (r, d) = a.keys.as_ref().map_or((25, 400), |k| (k.1, k.2)); a.keys = Some((xkb::State::new(&m), r, d)); } } }
@@ -250,6 +276,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App { fn event(a: &mut Self, _: &
     wl_keyboard::Event::RepeatInfo { rate, delay } => if let Some(k) = &mut a.keys { (k.1, k.2) = (rate, delay); } _ => {} } } }
 delegate_noop!(App: ignore wl_shm::WlShm); delegate_noop!(App: wl_compositor::WlCompositor); delegate_noop!(App: wl_shm_pool::WlShmPool); delegate_noop!(App: wl_region::WlRegion); delegate_noop!(App: ZwlrLayerShellV1); delegate_noop!(App: WpViewporter); delegate_noop!(App: WpViewport); delegate_noop!(App: WpCursorShapeManagerV1); delegate_noop!(App: WpCursorShapeDeviceV1); delegate_noop!(App: WpFractionalScaleManagerV1);
 
+fn memory() -> std::path::PathBuf { env::var("XDG_STATE_HOME").map(Into::into).unwrap_or_else(|_| std::path::PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/state")).join("island/apps") }
 fn socket() -> String { env::var("ISLAND_SOCKET").unwrap_or_else(|_| format!("{}/island-{}.sock", env::var("XDG_RUNTIME_DIR").unwrap_or_default(), env::var("WAYLAND_DISPLAY").unwrap_or_default())) }
 fn message(words: &[String]) -> ! {
     let go = || -> std::io::Result<String> { let mut s = UnixStream::connect(socket())?; s.set_read_timeout(Some(Duration::from_secs(2)))?; s.write_all(format!("{}\n", words.join(" ")).as_bytes())?; let mut r = String::new(); s.read_to_string(&mut r)?; Ok(r) };
@@ -271,6 +298,7 @@ fn main() {
     let _ = fs::remove_file(socket()); let listener = UnixListener::bind(socket()).expect("socket"); listener.set_nonblocking(true).unwrap();
     let a_qh = qh.clone(); let mut words = font(); let mut a = App { tools, main, falling: None, drops: vec![], qh, born: Instant::now(), last: None, late: (0, 0), open: Spring::new(0.0, 0.0008), x: Spring::new(720.0, 0.2), y: Spring::new(6.0, 0.2), swell: Spring::new(0.0, 0.2), wide: Spring::new(REST.0, 0.2), sit: env::var("ISLAND_SIT").is_ok_and(|v| v == "1"), hidden: false, placed: false, margins: (i32::MIN, 0),
         figures: words.as_mut().map(|w| w.figures()), words, dots: env::var("ISLAND_LOOK").is_ok_and(|v| v == "dots"), theme: theme(), apps: vec![], found: vec![], chosen: 0, top: 0, query: String::new(), trouble: None, umbriel: Umbriel::default(), screen: (0.0, 0.0, 1440.0, 900.0), outputs, here: String::new(), keys: None, held: None, hover: false, pointer: (0.0, 0.0), focus: false, firm: false, lost: None, asked: KeyboardInteractivity::None, pull: None, push: None, dead: false,
+        icons: Default::default(), grid: match env::var("ISLAND_APPS") { Ok(v) => v == "icons", _ => fs::read_to_string(memory()).is_ok_and(|v| v.trim() == "icons") }, side: Spring::new(0.0, 0.002),
         pick: Spring::new(0.0, 0.002), pop: Spring::new(0.0, 0.05), roll: 0.0, shapes: g.bind(&a_qh, 1..=1, ()).ok(), hand: None, entered: 0, shape: None };
     let colours = watch_palette(); let mut fingers = fingers::Fingers::new(); let mut clients: Vec<UnixStream> = vec![]; let mut tried = -10.0;
     for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] { unsafe { libc::signal(s, stop as *const () as libc::sighandler_t); } }
@@ -280,13 +308,14 @@ fn main() {
     while !a.dead && !STOP.load(Ordering::Relaxed) {
         let seen = (a.placed, a.hidden); a.news(); if (a.placed, a.hidden) != seen { a.draw(); } // found its place, or must hide or come back
         if !a.placed { if !a.umbriel.screens.is_empty() || a.now() > 0.3 { if a.here.is_empty() && let Some(s) = a.umbriel.screens.first() { a.here = s.0.clone(); } a.go_home_or_sit(); a.draw(); } }
-        else if !a.main.waiting && (a.open.moving || a.x.moving || a.y.moving || a.swell.moving || a.wide.moving || a.pick.moving || a.pop.moving) { a.draw(); }
+        else if !a.main.waiting && (a.open.moving || a.x.moving || a.y.moving || a.swell.moving || a.wide.moving || a.pick.moving || a.side.moving || a.pop.moving) { a.draw(); }
         if a.umbriel.fd().is_none() && a.now() - tried > 1.0 { tried = a.now(); if a.umbriel.connect() && pours { umbriel::pour(true); } }
-        let mut wait = a.alarms(); if !a.placed { wait = wait.min(50); }
+        let mut wait = a.alarms(); if !a.placed { wait = wait.min(50); } if a.icons.waiting() { wait = wait.min(16); }
         q.dispatch_pending(&mut a).expect("Wayland"); if q.flush().is_err() { break; } let Some(r) = q.prepare_read() else { continue };
         let mut p: Vec<libc::pollfd> = [r.connection_fd().as_raw_fd(), a.umbriel.fd().unwrap_or(-1), listener.as_raw_fd(), colours, fingers.as_ref().map_or(-1, |f| f.fd())].into_iter().chain(clients.iter().map(|c| c.as_raw_fd())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait) }; let on = |i: usize| p[i].revents != 0;
         if n > 0 && on(0) { if r.read().is_err() { break; } } else { drop(r); } if n == 0 { a.draw(); } // a new minute
+        if a.icons.arrived() { a.draw(); }
         if on(3) { let mut b = [0u8; 4096]; unsafe { while libc::read(colours, b.as_mut_ptr().cast(), b.len()) > 0 {} } a.theme = theme(); a.draw(); }
         if on(4) && let Some(f) = &mut fingers { for l in f.read() { a.finger(&l); } }
         for i in (0..clients.len()).rev() { if on(5 + i) { let mut c = clients.swap_remove(i); let mut b = [0; 2048]; if let Ok(n) = c.read(&mut b) && n > 0 { let r = a.call(&String::from_utf8_lossy(&b[..n])); let _ = c.write_all(r.as_bytes()); } } }
@@ -299,10 +328,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn a_row_is_found_under_the_pointer() { assert_eq!(row_at((260.0, LIST + 1.0)), Some(0)); assert_eq!(row_at((260.0, LIST + ROW * 1.5)), Some(1)); for p in [(260.0, LIST - 1.0), (4.0, LIST + 1.0), (260.0, LIST + ROW * ROWS as f64 + 1.0), (f64::NAN, f64::NAN)] { assert_eq!(row_at(p), None, "{p:?}"); } }
+    #[test] fn a_place_is_found_under_the_pointer() {
+        assert_eq!(place_at((260.0, LIST + 1.0), &ROWS), Some(0)); assert_eq!(place_at((260.0, LIST + ROW * 1.5), &ROWS), Some(1)); assert_eq!(place_at((17.0, LIST + 1.0), &GRID), Some(0)); assert_eq!(place_at((503.0, LIST + 239.0), &GRID), Some(17)); assert_eq!(place_at((16.0 + GRID.w * 1.5, LIST + 100.0), &GRID), Some(7));
+        for l in [&ROWS, &GRID] { for p in [(260.0, LIST - 1.0), (4.0, LIST + 1.0), (506.0, LIST + 1.0), (260.0, LIST + 241.0), (f64::NAN, f64::NAN)] { assert_eq!(place_at(p, l), None, "{p:?}"); } }
+    }
     #[test] fn small_finger_movements_add_up_both_ways() {
-        let mut r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, 1.5)).sum::<isize>(), 3);
-        r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, -1.5)).sum::<isize>(), -3);
-        r = 19.0; assert_eq!(rolled(&mut r, -1.0), 0); assert_eq!(r, -1.0); assert_eq!(rolled(&mut r, f64::NAN), 0); assert_eq!(r, -1.0);
+        let mut r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, 1.5, 20.0)).sum::<isize>(), 3);
+        r = 0.0; assert_eq!((0..40).map(|_| rolled(&mut r, -1.5, 20.0)).sum::<isize>(), -3);
+        r = 19.0; assert_eq!(rolled(&mut r, -1.0, 20.0), 0); assert_eq!(r, -1.0); assert_eq!(rolled(&mut r, f64::NAN, 20.0), 0); assert_eq!(r, -1.0);
     }
 }

@@ -2,7 +2,7 @@
 use std::{collections::HashSet, env, fs, path::PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct App { pub name: String, pub exec: String, pub words: String, pub terminal: bool }
+pub struct App { pub name: String, pub exec: String, pub words: String, pub icon: String, pub terminal: bool }
 
 fn dirs() -> Vec<PathBuf> {
     let home = env::var("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/share"));
@@ -12,13 +12,13 @@ fn dirs() -> Vec<PathBuf> {
 
 /// One desktop file. None if it should not be shown.
 pub fn read(text: &str) -> Option<App> {
-    let mut app = App { name: String::new(), exec: String::new(), words: String::new(), terminal: false };
+    let mut app = App { name: String::new(), exec: String::new(), words: String::new(), icon: String::new(), terminal: false };
     let (mut here, mut program) = (false, false);
     for l in text.lines().map(str::trim) {
         if l.starts_with('[') { here = l == "[Desktop Entry]"; continue; }
         let Some((k, v)) = l.split_once('=').filter(|_| here) else { continue };
         match (k.trim(), v.trim()) {
-            ("Name", v) => app.name = v.into(), ("Exec", v) => app.exec = command(v), ("Type", v) => program = v == "Application",
+            ("Name", v) => app.name = v.into(), ("Exec", v) => app.exec = command(v), ("Icon", v) => app.icon = v.into(), ("Type", v) => program = v == "Application",
             ("GenericName" | "Keywords", v) => { app.words += &v.to_lowercase(); app.words.push(' '); }
             ("Terminal", v) => app.terminal = v == "true", ("NoDisplay" | "Hidden", "true") => return None, _ => {}
         }
@@ -53,7 +53,7 @@ pub fn find(apps: &[App], query: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn app(n: &str, w: &str) -> App { App { name: n.into(), exec: "x".into(), words: w.into(), terminal: false } }
+    fn app(n: &str, w: &str) -> App { App { name: n.into(), exec: "x".into(), words: w.into(), icon: String::new(), terminal: false } }
     #[test] fn reads_a_desktop_file() { let a = read("[Desktop Entry]\nType=Application\nName=Zen\nExec=zen --name \"a b\" %U\nKeywords=Web;Browser;\n[Desktop Action new]\nName=New\nExec=zen -n\n").unwrap(); assert_eq!((a.name.as_str(), a.exec.as_str()), ("Zen", "zen --name \"a b\"")); assert!(a.words.contains("browser")); }
     #[test] fn hides_what_asks_to_be_hidden() { assert_eq!(read("[Desktop Entry]\nType=Application\nName=A\nExec=a\nNoDisplay=true"), None); assert_eq!(read("[Desktop Entry]\nType=Link\nName=A\nExec=a"), None); assert_eq!(read("nonsense"), None); }
     #[test] fn percent_sign_survives() { assert_eq!(command("a %% %f b"), "a %  b"); }

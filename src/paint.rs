@@ -63,6 +63,8 @@ pub struct Canvas<'a> { pub bytes: &'a mut [u8], pub w: u32, pub h: u32, pub sca
 impl Canvas<'_> {
     fn map(&mut self) -> (PixmapMut<'_>, Transform) { let t = Transform::from_scale(self.scale as f32, self.scale as f32); (PixmapMut::from_bytes(self.bytes, self.w, self.h).unwrap(), t) }
     pub fn clear(&mut self) { self.bytes.fill(0); }
+    /// A picture made for this screen, on whole dots so it stays sharp.
+    pub fn picture(&mut self, p: &tiny_skia::Pixmap, x: f64, y: f64, a: f64) { let s = self.scale; let paint = tiny_skia::PixmapPaint { opacity: a.clamp(0.0, 1.0) as f32, ..Default::default() }; let (mut m, _) = self.map(); m.draw_pixmap((x * s).round() as i32, (y * s).round() as i32, p.as_ref(), &paint, Transform::identity(), None); }
     /// A rounded box whose corners flow into the sides, as on a phone.
     pub fn body(&mut self, x: f64, y: f64, w: f64, h: f64, r: f64, c: Rgb, a: f64) {
         if w <= 0.0 || h <= 0.0 { return; }

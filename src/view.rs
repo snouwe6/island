@@ -4,6 +4,7 @@
 //! looks, this is the file. Sizes come from `layout.rs`, colours from `theme.rs`.
 
 use crate::clock::Now;
+use crate::config::Place;
 use crate::icons::{Icon, Icons};
 use crate::layout::{EDGE, FIELD, GAP, Layout, Switch};
 use crate::motion::Motion;
@@ -25,6 +26,7 @@ pub struct View<'a> {
     /// Icons instead of a list.
     pub grid: bool,
     pub tinted: bool,
+    pub place: Place,
     /// Settings of the same names.
     pub names: bool,
     pub icons_in_list: bool,
@@ -299,7 +301,16 @@ impl Panel<'_, '_> {
             let colour = if v.tinted { v.theme.ink } else { v.theme.dim };
             self.text_right("Tint", from_right(Switch::Tint), y, 12.0, colour);
         }
-        let room = v.layout.switch_end(Switch::Tint) - 40.0 - EDGE;
+        // A message about trouble needs the room more.
+        let mut last = Switch::Tint;
+        if v.trouble.is_none() {
+            last = Switch::Place;
+            self.text_right(v.place.names().1, from_right(last), y, 12.0, v.theme.dim);
+        }
+        let room = v.layout.footer_room(last);
+        if room < 40.0 {
+            return; // a very narrow panel
+        }
         let (text, colour) = match (v.trouble, v.picker.chosen_app()) {
             (Some(trouble), _) => (trouble, v.theme.alarm),
             // Without names under the icons, the chosen one's name is here.

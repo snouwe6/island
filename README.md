@@ -12,7 +12,7 @@ You need Umbriel, and Nix for the build tools.
 
 ```sh
 nix-shell --run 'cargo build --release'
-./start          # or: ./start sit
+./start
 ```
 
 Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own window animations back. Without Nix, install Rust 1.89 or newer (tested with 1.99), pkg-config, and the development files of libxkbcommon, libinput and udev.
@@ -27,6 +27,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | start it | Enter or a click |
 | switch between list and icons | Ctrl+I, or the word at the bottom right |
 | colour the icons like the wallpaper | Ctrl+T, or the word Tint |
+| choose where the clock stays | Ctrl+P, or the words beside Tint: it follows the window in use, visits new windows, or stays at the top |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
 
 Every one of these is also a function with a name, for keys and scripts:

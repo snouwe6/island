@@ -255,6 +255,7 @@ impl App {
             KEY_Page_Up => self.choose(-page),
             KEY_BackSpace => self.erase(ctrl),
             KEY_i if ctrl => self.set_view(!self.grid),
+            KEY_p if ctrl => self.set_place(self.place.next()),
             KEY_t if ctrl => self.set_tint(!self.tinted),
             _ if !ctrl && !text.is_empty() && !text.chars().any(char::is_control) => {
                 self.search(format!("{}{text}", self.picker.query));

@@ -49,6 +49,44 @@ pub enum Tint {
     Wallpaper,
 }
 
+/// Where the closed island is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// What was chosen last. Only in the settings.
+    Last,
+    /// On the window in use.
+    #[default]
+    Follow,
+    /// At the top; it only visits a window that has just opened.
+    Visit,
+    /// Always at the top.
+    Top,
+}
+
+impl Place {
+    /// Its name in settings and functions, and what the panel calls it.
+    pub fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Place::Last => ("last", ""),
+            Place::Follow => ("follow", "Follows windows"),
+            Place::Visit => ("visit", "Visits new windows"),
+            Place::Top => ("top", "Stays at the top"),
+        }
+    }
+    /// The next one, for a click.
+    pub fn next(self) -> Place {
+        match self {
+            Place::Follow => Place::Visit,
+            Place::Visit => Place::Top,
+            Place::Top | Place::Last => Place::Follow,
+        }
+    }
+    pub fn named(name: &str) -> Option<Place> {
+        [Place::Follow, Place::Visit, Place::Top].into_iter().find(|p| p.names().0 == name)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -121,7 +159,8 @@ pub struct Motion {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Behaviour {
-    pub sit: bool,
+    pub place: Place,
+    pub visit_time: f64,
     pub pour: bool,
     pub fingers: u32,
     pub swipe_distance: f64,
@@ -190,7 +229,14 @@ impl Default for Motion {
 
 impl Default for Behaviour {
     fn default() -> Self {
-        Behaviour { sit: false, pour: true, fingers: 4, swipe_distance: 300.0, close_after: 0.25 }
+        Behaviour {
+            place: Place::Last,
+            visit_time: 1.5,
+            pour: true,
+            fingers: 4,
+            swipe_distance: 300.0,
+            close_after: 0.25,
+        }
     }
 }
 
@@ -229,6 +275,7 @@ impl Config {
             ("colours.grey_tint", self.colours.grey_tint, 0.0, 1.0),
             ("colours.icon_tint_strength", self.colours.icon_tint_strength, 0.0, 1.0),
             ("motion.speed", self.motion.speed, 0.25, 4.0),
+            ("behaviour.visit_time", self.behaviour.visit_time, 0.2, 60.0),
             ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),
             ("behaviour.close_after", self.behaviour.close_after, 0.0, 60.0),
         ];
@@ -285,6 +332,7 @@ fn folder(variable: &str, below_home: &str) -> PathBuf {
 pub struct Remembered {
     pub icons: bool,
     pub tint: bool,
+    pub place: Place,
 }
 
 impl Remembered {
@@ -294,10 +342,13 @@ impl Remembered {
     pub fn load() -> Self {
         fs::read_to_string(Self::file()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
+    fn text(self) -> String {
+        format!("icons = {}\ntint = {}\nplace = \"{}\"\n", self.icons, self.tint, self.place.names().0)
+    }
     pub fn save(self) {
         let file = Self::file();
         let _ = file.parent().map(fs::create_dir_all);
-        if let Err(e) = fs::write(&file, format!("icons = {}\ntint = {}\n", self.icons, self.tint)) {
+        if let Err(e) = fs::write(&file, self.text()) {
             eprintln!("island: cannot remember the choice in {}: {e}", file.display());
         }
     }
@@ -330,6 +381,18 @@ mod tests {
         assert!(error("[colours]\naccent = \"red\"").contains("colours.accent"));
         assert!(error("[apps]\nview = \"tree\"").contains("line 2"));
         assert!(error("[[[").starts_with("settings"));
+    }
+
+    #[test]
+    fn choices_are_remembered() {
+        for place in [Place::Follow, Place::Visit, Place::Top] {
+            let chosen = Remembered { icons: true, tint: false, place };
+            assert_eq!(toml::from_str(&chosen.text()), Ok(chosen));
+            assert_eq!(Place::named(place.names().0), Some(place));
+        }
+        // written before there was a place to choose
+        assert_eq!(toml::from_str::<Remembered>("icons = true").unwrap().place, Place::Follow);
+        assert_eq!(Place::Follow.next().next().next(), Place::Follow);
     }
 
     #[test]

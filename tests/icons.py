@@ -58,6 +58,7 @@ with open(PALETTE, "w") as f:
     f.write(colours)
 time.sleep(1)
 process = start_island(ISLAND_PALETTE=PALETTE)
+island("place", "top")  # the pointer has to know where the panel is
 
 island("open")
 time.sleep(0.6)

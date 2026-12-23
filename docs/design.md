@@ -25,7 +25,7 @@ Permanent icons, a bar, idle motion, hidden dangers (a live microphone is always
 ## States
 Rest (time, privacy marks, at most two exception marks), Hint (hover: date, battery, doors), Message (one item, never takes the keyboard), Panel (one task), Full (settings, lock). Escape steps back one. The time is one object in every state: it travels, it is never swapped.
 
-**Seat.** At home the island hangs at the top middle. In sitting mode it perches on the top edge of the focused window and hops to the next one. Fullscreen windows send it home and hide it, except for privacy marks and critical messages.
+**Seat.** At home the island hangs at the top middle. It can also perch on the top edge of the focused window and hop to the next one, or only visit a window that has just opened. The panel has a switch for it (the owner's condition for keeping it). Fullscreen windows send it home and hide it, except for privacy marks and critical messages.
 
 **Birth and death of a window.** The island swells, a drop leaves it, falls to the window's top edge and becomes the window, which pours open from the point where the drop landed. Closing runs back up. Never delays the window's own readiness: keys typed go to the window at once.
 

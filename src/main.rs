@@ -43,7 +43,6 @@ use watch::Watch;
 
 const USAGE: &str = "\
 island                 run it
-island sit             run it, sitting on the window in use
 island msg FUNCTION    call one of its functions; `island msg help` lists them
 island config          print all settings with their defaults
 island config check    say what is wrong with your settings file";
@@ -60,8 +59,7 @@ extern "C" fn stop(_: libc::c_int) {
 fn main() {
     let words: Vec<String> = env::args().skip(1).collect();
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => run(false),
-        ["sit"] => run(true),
+        [] => run(),
         ["msg", ..] => control::message(&words[1..]),
         ["config"] => print!("{}", config::DEFAULT_FILE),
         ["config", "check"] => match Config::load() {
@@ -77,7 +75,7 @@ fn fail(problem: &str) -> ! {
     exit(1)
 }
 
-fn run(sit: bool) {
+fn run() {
     if UnixStream::connect(control::socket()).is_ok() {
         fail("one is already running");
     }
@@ -86,7 +84,6 @@ fn run(sit: bool) {
     let (globals, mut queue) =
         registry_queue_init::<App>(&connection).unwrap_or_else(|e| fail(&e.to_string()));
     let mut app = start(&globals, &queue.handle());
-    app.sit |= sit;
     let listener = control::listen().unwrap_or_else(|e| fail(&format!("cannot listen for functions: {e}")));
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
         // SAFETY: the handler only sets a flag.

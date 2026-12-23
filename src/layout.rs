@@ -5,7 +5,7 @@
 //!                            23 December
 //!   [ Search                            ]    FIELD
 //!   program   program   program   program    places: a list or a grid
-//!   Esc to go back           Tint   Icons    footer
+//!   Esc to go back   Place   Tint   Icons    footer
 //! ```
 
 use crate::config::Config;
@@ -26,6 +26,8 @@ const DATE_WIDTH: f64 = 100.0;
 const ROOM: (f64, f64) = (104.0, 80.0);
 /// Width of a word that can be clicked in the footer.
 const SWITCH: f64 = 56.0;
+/// The one that says where the island stays is longer.
+const PLACE_SWITCH: f64 = 124.0;
 
 /// Places for programs: `columns` beside and `rows` below each other. A list has one column.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +45,8 @@ pub struct Places {
 pub enum Switch {
     View,
     Tint,
+    /// Where the closed island stays.
+    Place,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +111,8 @@ impl Layout {
             Some(Switch::View)
         } else if (SWITCH..2.0 * SWITCH).contains(&from_right) {
             Some(Switch::Tint)
+        } else if (2.0 * SWITCH..2.0 * SWITCH + PLACE_SWITCH).contains(&from_right) {
+            Some(Switch::Place)
         } else {
             None
         }
@@ -114,7 +120,18 @@ impl Layout {
 
     /// Right end of a footer word.
     pub fn switch_end(&self, switch: Switch) -> f64 {
-        self.panel.0 - EDGE - if switch == Switch::Tint { SWITCH } else { 0.0 }
+        let before = match switch {
+            Switch::View => 0.0,
+            Switch::Tint => SWITCH,
+            Switch::Place => 2.0 * SWITCH,
+        };
+        self.panel.0 - EDGE - before
+    }
+
+    /// Room for the text at the left of the footer, beside the last word.
+    pub fn footer_room(&self, last: Switch) -> f64 {
+        let word = if last == Switch::Place { PLACE_SWITCH } else { SWITCH - 16.0 };
+        self.switch_end(last) - word - EDGE
     }
 }
 
@@ -175,6 +192,7 @@ mod tests {
         let l = Layout::new(&Config::default());
         assert_eq!(l.switch_at((480.0, 408.0)), Some(Switch::View));
         assert_eq!(l.switch_at((420.0, 408.0)), Some(Switch::Tint));
+        assert_eq!(l.switch_at((340.0, 408.0)), Some(Switch::Place));
         assert_eq!((l.switch_at((100.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
     }
 }

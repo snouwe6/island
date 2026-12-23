@@ -27,6 +27,8 @@ keyboard = start_keyboard()
 window = start_window()
 time.sleep(1)
 process = start_island(XDG_DATA_HOME=box, XDG_DATA_DIRS="/nowhere")
+island("place", "top")  # the pointer has to know where the panel is
+time.sleep(0.5)
 
 click(MIDDLE, 20)
 time.sleep(0.7)

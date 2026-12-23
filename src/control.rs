@@ -11,6 +11,7 @@ use std::{env, fs};
 use serde_json::json;
 
 use crate::app::App;
+use crate::config::Place;
 
 pub const FUNCTIONS: &[(&str, &str)] = &[
     ("open", "open the panel, ready to type"),
@@ -20,7 +21,8 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("apps", "show programs as: icons, list, or nothing to change"),
     ("tint", "colour the icons like the wallpaper: on, off, or nothing to change"),
     ("look", "the clock's figures: clean or dots"),
-    ("sit", "sit on the window in use: on, off, or nothing to change"),
+    ("place", "where the clock stays: follow, visit, top, or nothing for the next one"),
+    ("sit", "short for place: on is follow, off is top"),
     ("reload", "read the settings and colours again"),
     ("state", "say how it is, for scripts"),
     ("finger", "pretend a swipe, for tests: b FINGERS, u DX DY SECONDS, e CANCELLED SECONDS"),
@@ -60,9 +62,13 @@ impl App {
             "apps" => self.set_view(switch(rest, self.grid, "icons", "list")?),
             "tint" => self.set_tint(switch(rest, self.tinted, "on", "off")?),
             "look" => self.dots = switch(rest, self.dots, "dots", "clean")?,
+            "place" => {
+                let place = if rest.is_empty() { Some(self.place.next()) } else { Place::named(rest) };
+                self.set_place(place.ok_or("takes follow, visit, top or nothing")?);
+            }
             "sit" => {
-                self.sit = switch(rest, self.sit, "on", "off")?;
-                self.move_to_seat();
+                let sit = switch(rest, self.place == Place::Follow, "on", "off")?;
+                self.set_place(if sit { Place::Follow } else { Place::Top });
             }
             "reload" => {
                 self.reload_config();
@@ -102,7 +108,7 @@ impl App {
             "x": self.motion.x.value,
             "y": self.motion.y.value,
             "screen": self.here,
-            "sit": self.sit,
+            "place": self.place.names().0,
             "keyboard": self.input.focused,
             "query": self.picker.query,
             "found": found,

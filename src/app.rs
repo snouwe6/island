@@ -9,7 +9,7 @@ use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_output::WlOutput;
 
 use crate::clock;
-use crate::config::{self, Config, Remembered};
+use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
 use crate::layout::{Layout, Switch};
 use crate::motion::{Feels, Motion};
@@ -41,6 +41,12 @@ struct Drop {
     start: f64,
     /// Back to the island.
     home: bool,
+}
+
+/// Sitting on a window that has just opened.
+struct Visit {
+    window: String,
+    until: f64,
 }
 
 /// Two fingers pushing the panel shut, and when they count as lifted.
@@ -80,7 +86,8 @@ pub struct App {
     pub trouble: Option<String>,
 
     // Where it is.
-    pub sit: bool,
+    pub place: Place,
+    visit: Option<Visit>,
     pub hidden: bool,
     placed: bool,
     pub umbriel: Umbriel,
@@ -131,7 +138,8 @@ impl App {
             tinted: false,
             dots: false,
             trouble,
-            sit: config.behaviour.sit,
+            place: Place::Follow,
+            visit: None,
             hidden: false,
             placed: false,
             umbriel: Umbriel::default(),
@@ -169,6 +177,10 @@ impl App {
         self.tinted = match self.config.colours.icon_tint {
             config::Tint::Last => self.remembered.tint,
             tint => tint == config::Tint::Wallpaper,
+        };
+        self.place = match self.config.behaviour.place {
+            Place::Last => self.remembered.place,
+            place => place,
         };
         self.dots = self.config.clock.style == config::Style::Dots;
         self.picker.rearrange(self.layout.places(self.grid));
@@ -212,9 +224,6 @@ impl App {
         if old.apps.icon_theme != self.config.apps.icon_theme {
             self.icons = Icons::new(&self.config.apps.icon_theme, self.theme.accent, 1.0);
         }
-        if old.behaviour.sit != self.config.behaviour.sit {
-            self.sit = self.config.behaviour.sit;
-        }
         if old.behaviour.pour != self.config.behaviour.pour {
             umbriel::pour(self.config.behaviour.pour);
         }
@@ -252,6 +261,7 @@ impl App {
             self.fetch_icons();
         } else {
             self.picker.empty();
+            self.move_to_seat();
         }
     }
 
@@ -365,6 +375,15 @@ impl App {
         self.remembered.save();
     }
 
+    /// Where the closed island stays, and remember it. An open panel moves there when it closes:
+    /// it must not run away from the pointer that chose.
+    pub fn set_place(&mut self, place: Place) {
+        (self.place, self.remembered.place) = (place, place);
+        self.remembered.save();
+        self.visit = None;
+        self.move_to_seat();
+    }
+
     // ── Pointer ──────────────────────────────────────────────────────────────────────────────────
 
     /// The pointer's place on the open panel.
@@ -434,6 +453,9 @@ impl App {
             match self.layout.switch_at(self.pointer()) {
                 Some(Switch::View) => self.set_view(!self.grid),
                 Some(Switch::Tint) => self.set_tint(!self.tinted),
+                // A message about trouble covers this word.
+                Some(Switch::Place) if self.trouble.is_none() => self.set_place(self.place.next()),
+                Some(Switch::Place) => {}
                 None => {}
             }
         }
@@ -524,6 +546,10 @@ impl App {
                     self.motion.swell.kick(150.0, feel, now);
                     let drop = Drop { from: self.mouth(), to: self.top_of(&w), start: now, home: false };
                     self.drops.push(drop);
+                    if self.place == Place::Visit {
+                        let until = now + self.config.behaviour.visit_time;
+                        self.visit = Some(Visit { window: w.id, until });
+                    }
                 }
                 News::Closed(w) if w.can_fall_on(&self.here) => {
                     let drop =
@@ -561,14 +587,24 @@ impl App {
         self.placed
     }
 
-    /// Hang at the top, or sit on the window in use.
+    /// Hang at the top or sit on a window, whichever `place` says. An open panel stays where it is.
     pub fn move_to_seat(&mut self) {
         if let Some(s) = self.umbriel.screens.iter().find(|s| s.name == self.here) {
             self.screen = s.clone();
         }
         let window = self.umbriel.focused().filter(|w| w.output == self.here);
-        let seat = seat(self.sit, &self.screen, window, self.layout.clock, self.layout.top);
+        let sit_on = match self.place {
+            Place::Follow => window,
+            Place::Visit => self.visit.as_ref().and_then(|v| {
+                self.umbriel.windows.iter().find(|w| w.id == v.window && w.can_fall_on(&self.here))
+            }),
+            Place::Top | Place::Last => None,
+        };
+        let seat = seat(window, sit_on, &self.screen, self.layout.clock, self.layout.top);
         self.hidden = seat.hidden && !self.is_open();
+        if self.placed && self.is_open() {
+            return;
+        }
         if self.placed {
             let now = self.now();
             self.motion.x.go(seat.x, self.feels.open, now);
@@ -671,6 +707,7 @@ impl App {
             figures: self.figures.as_ref().filter(|_| !self.dots),
             grid: self.grid,
             tinted: self.tinted,
+            place: self.place,
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),
@@ -739,6 +776,16 @@ impl App {
                 }
             }
             next = next.min(self.input.close_at.unwrap_or(next));
+        }
+
+        if let Some(visit) = &self.visit {
+            if now >= visit.until {
+                self.visit = None;
+                self.move_to_seat();
+                self.draw();
+            } else {
+                next = next.min(visit.until);
+            }
         }
 
         if let Some(push) = &self.push {

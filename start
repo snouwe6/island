@@ -2,7 +2,6 @@
 # Runs the island for trying it out, beside another bar. Nothing is installed.
 #
 #   ./start              run it (Ctrl+C or "./start stop" ends it)
-#   ./start sit          run it, sitting on the window in use
 #   ./start msg help     call one of its functions while it runs
 #   ./start stop         end it
 #
@@ -14,9 +13,8 @@ island=$here/target/release/island
 case ${1-} in
   msg)  shift; exec "$island" msg "$@" ;;
   stop) exec "$island" msg quit ;;
-  sit)  mode=sit ;;
-  "")   mode= ;;
-  *)    sed -n '2,9p' "$0"; exit 2 ;;
+  "" | sit) ;; # sit is from before the panel had a choice for it
+  *)    sed -n '2,8p' "$0"; exit 2 ;;
 esac
 
 if "$island" msg state >/dev/null 2>&1; then
@@ -41,4 +39,4 @@ tidy() {
 trap tidy EXIT
 trap : INT TERM # the island gets these too and stops by itself
 
-"$island" $mode
+"$island"

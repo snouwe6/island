@@ -48,7 +48,9 @@ close = [1.0, 800]       # closing
 highlight = [0.5, 2400]  # the highlight, the typing line and the results
 
 [behaviour]
-sit = false              # sit on the window in use
+place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
+                         # or "last": the one you chose last in the panel
+visit_time = 1.5         # seconds it stays on a new window when place is "visit"
 pour = true              # windows fall out of the island (needs umbriel/pour, see docs/umbriel.md)
 fingers = 4              # swipe down with this many fingers to open; 0 is off
 swipe_distance = 300     # finger travel from closed to open

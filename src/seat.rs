@@ -1,4 +1,4 @@
-//! Where the island is: hanging at the top, or sitting on the window in use.
+//! Where the island is: hanging at the top, or sitting on a window.
 use crate::umbriel::{Screen, Window};
 
 /// Middle of the island, and its top. `hidden` under a fullscreen window.
@@ -9,16 +9,20 @@ pub struct Seat {
     pub hidden: bool,
 }
 
+/// `focused` is the window in use, `sit_on` the one to sit on, if any.
 /// `clock` is the size of the closed island and `top` its place when it hangs.
-pub fn seat(sit: bool, screen: &Screen, window: Option<&Window>, clock: (f64, f64), top: f64) -> Seat {
+pub fn seat(
+    focused: Option<&Window>,
+    sit_on: Option<&Window>,
+    screen: &Screen,
+    clock: (f64, f64),
+    top: f64,
+) -> Seat {
     let home = Seat { x: screen.width / 2.0, y: top, hidden: false };
-    let Some(w) = window else { return home };
-    if w.fullscreen {
+    if focused.is_some_and(|w| w.fullscreen) {
         return Seat { hidden: true, ..home };
     }
-    if !sit {
-        return home;
-    }
+    let Some(w) = sit_on else { return home };
     let half = clock.0 / 2.0 + 8.0;
     let (x, y) = (w.x - screen.x + w.w / 2.0, w.y - screen.y - clock.1);
     Seat {
@@ -43,7 +47,7 @@ mod tests {
     use super::*;
     fn seat(sit: bool, (x, y, width, height): (f64, f64, f64, f64), window: Option<&Window>) -> Seat {
         let screen = Screen { x, y, width, height, ..Default::default() };
-        super::seat(sit, &screen, window, (84.0, 32.0), 6.0)
+        super::seat(window, window.filter(|_| sit), &screen, (84.0, 32.0), 6.0)
     }
     const S: (f64, f64, f64, f64) = (0.0, 0.0, 1440.0, 900.0);
     fn w(x: f64, y: f64, w: f64) -> Window {

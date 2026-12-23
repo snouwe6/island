@@ -88,7 +88,17 @@ Whatever the colours are, text stays readable. A colour that is too close to the
 
 ## "last"
 
-`view` and `icon_tint` are `"last"` by default: the island opens the way you left it. It remembers that in `~/.local/state/island/last.toml`. Any other value always starts that way; Ctrl+I and Ctrl+T still work until the next start.
+`view`, `icon_tint` and `place` are `"last"` by default: the island opens the way you left it. It remembers that in `~/.local/state/island/last.toml`. Any other value always starts that way; Ctrl+I, Ctrl+T and Ctrl+P still work until the next start.
+
+## Where the clock stays
+
+| `place` | On the panel | What it does |
+|---|---|---|
+| `"follow"` | Follows windows | Sits on the window in use, so it moves when you change window or workspace. This is how it starts |
+| `"visit"` | Visits new windows | Stays at the top. When a window opens it sits on it for `visit_time` seconds and goes home |
+| `"top"` | Stays at the top | Never moves |
+
+The panel itself stays where it is while it is open. A new choice shows when it closes.
 
 ## Springs
 

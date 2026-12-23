@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# A hidden second Umbriel for tests: ./run CONFIG COMMAND...  Never touches the real desktop.
+cfg=$(readlink -f "$1"); shift
+export XDG_STATE_HOME; XDG_STATE_HOME=$(mktemp -d "${TMPDIR:-/tmp}/state.XXXXXX") # tests never touch the real choice
+export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/hidden.XXXXXX"); chmod 700 "$XDG_RUNTIME_DIR"
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nowhere WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
+unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY UMBRIEL_SOCKET
+umbriel -c "$cfg" >"$XDG_RUNTIME_DIR/log" 2>&1 & pid=$!
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME"' EXIT
+for _ in $(seq 100); do s=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1); [ -n "$s" ] && break; sleep .05; done
+export WAYLAND_DISPLAY=$s UMBRIEL_SOCKET; UMBRIEL_SOCKET=$(find "$XDG_RUNTIME_DIR" -type s -name '*umbriel*' | head -1); export HIDDEN_LOG=$XDG_RUNTIME_DIR/log
+"$@"

@@ -1,8 +1,8 @@
 //! Where the island is: hanging at the top, or sitting on the window in use.
 use crate::umbriel::Window;
 
-pub const REST: (f64, f64) = (108.0, 36.0);
-pub const PANEL: (f64, f64) = (576.0, 468.0);
+pub const REST: (f64, f64) = (84.0, 32.0);
+pub const PANEL: (f64, f64) = (520.0, 436.0);
 /// Middle of the island, and its top. `hidden` under a fullscreen window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat { pub x: f64, pub y: f64, pub hidden: bool }
@@ -27,8 +27,8 @@ mod tests {
     const S: (f64, f64, f64, f64) = (0.0, 0.0, 1440.0, 900.0);
     fn w(x: f64, y: f64, w: f64) -> Window { Window { x, y, w, h: 800.0, ..Default::default() } }
     #[test] fn home_is_the_top_middle() { assert_eq!(seat(true, S, None), Seat { x: 720.0, y: 6.0, hidden: false }); assert_eq!(seat(false, S, Some(&w(9.0, 53.0, 706.0))).x, 720.0); }
-    #[test] fn sits_on_the_top_edge() { let s = seat(true, S, Some(&w(9.0, 53.0, 706.0))); assert_eq!((s.x, s.y), (362.0, 17.0)); }
-    #[test] fn never_leaves_the_screen() { let s = seat(true, S, Some(&w(-700.0, 0.0, 706.0))); assert!(s.x >= 62.0 && s.y >= 2.0); let s = seat(true, S, Some(&w(1400.0, 5000.0, 706.0))); assert!(s.x <= 1378.0 && s.y <= 864.0); assert_eq!(panel_left(100.0, 576.0, 1440.0), 8.0); assert_eq!(panel_left(1400.0, 576.0, 1440.0), 856.0); assert_eq!(panel_left(720.0, 576.0, 1440.0), 432.0); }
+    #[test] fn sits_on_the_top_edge() { let s = seat(true, S, Some(&w(9.0, 53.0, 706.0))); assert_eq!((s.x, s.y), (362.0, 21.0)); }
+    #[test] fn never_leaves_the_screen() { let s = seat(true, S, Some(&w(-700.0, 0.0, 706.0))); assert!(s.x >= 50.0 && s.y >= 2.0); let s = seat(true, S, Some(&w(1400.0, 5000.0, 706.0))); assert!(s.x <= 1390.0 && s.y <= 868.0); assert_eq!(panel_left(100.0, 576.0, 1440.0), 8.0); assert_eq!(panel_left(1400.0, 576.0, 1440.0), 856.0); assert_eq!(panel_left(720.0, 576.0, 1440.0), 432.0); }
     #[test] fn a_second_screen_starts_at_zero() { let s = seat(true, (1440.0, 0.0, 1920.0, 1080.0), Some(&w(1449.0, 53.0, 946.0))); assert_eq!(s.x, 482.0); }
     #[test] fn gets_out_of_the_way() { assert!(seat(true, S, Some(&Window { fullscreen: true, ..w(0.0, 0.0, 1440.0) })).hidden); }
     #[test] fn a_fall_starts_and_ends_in_place() { assert_eq!(fall((1.0, 2.0), (5.0, 9.0), 0.0), (1.0, 2.0)); assert_eq!(fall((1.0, 2.0), (5.0, 9.0), 1.0), (5.0, 9.0)); }

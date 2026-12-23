@@ -1,0 +1,65 @@
+# The island: design
+
+One clock that becomes whatever is needed. Almost nothing outside, everything inside. It is the heart of the desktop: windows fall out of it and are pulled back into it. It replaces Noctalia piece by piece, under Umbriel.
+
+## Decided by the owner
+- Umbriel stays. Native code (Rust; C was the other choice), because Quickshell grew to 82 MB where a bare Rust try took 4.
+- Touchpad first, gesture heavy, feature rich. Apple-level animation. Graphics chip where needed.
+- Loaded into memory at boot, inside the protected 1 GB.
+- One design for shell and window manager: the same springs move the island, the windows and the workspaces. Windows bounce on every focus change; workspaces slide and bounce.
+- A mode where the island sits on the windows it spawns.
+- The panel shrinks when it loses focus.
+- Colours come from the wallpaper. Later: wallpaper depth, the clock behind the subject of the picture.
+- Umbriel moves over to the new shell slowly, and can call functions in it.
+
+## Not wanted
+Permanent icons, a bar, idle motion, hidden dangers (a live microphone is always shown), memory that grows with features, a second settings file that silently wins.
+
+## Approaches weighed
+| Question | Chosen | Why not the other |
+|---|---|---|
+| Toolkit | bare Wayland, own drawing by the processor | Quickshell: memory. GTK, iced: memory and less control. The graphics chip costs tens of MB in the program itself; Umbriel already does blur and window effects on it |
+| Falling windows | the island draws the drop, the window pours open where it lands | changing Umbriel: exact, but a change to carry with every update. Taken up only if the seam shows |
+| One program or several | the island; separately, started when needed: lock, password agent, settings screen | one program: a fault in one would take down the lock |
+
+## States
+Rest (time, privacy marks, at most two exception marks), Hint (hover: date, battery, doors), Message (one item, never takes the keyboard), Panel (one task), Full (settings, lock). Escape steps back one. The time is one object in every state: it travels, it is never swapped.
+
+**Seat.** At home the island hangs at the top middle. In sitting mode it perches on the top edge of the focused window and hops to the next one. Fullscreen windows send it home and hide it, except for privacy marks and critical messages.
+
+**Birth and death of a window.** The island swells, a drop leaves it, falls to the window's top edge and becomes the window, which pours open from the point where the drop landed. Closing runs back up. Never delays the window's own readiness: keys typed go to the window at once.
+
+## Motion
+Springs written as Umbriel writes them (damping, stiffness), solved exactly from the clock time, always interruptible, keeping their speed.
+
+| Name | Value | Used for |
+|---|---|---|
+| bounce | 0.62, 420 | opening, hopping, windows moving, workspaces. The owner's favourite; overrides Apple's advice of no bounce without a flick |
+| settle | 0.8, 560 | resizing, a released swipe |
+| calm | 1, 800 | closing, messages leaving |
+| quick | 1, 1000 | volume, brightness, password |
+
+Content fades out in 60 ms and in over 100 ms. Typing, lists and selection never animate. No staggered rows (measured not to help). Fingers: one to one, 300 px for a full pull, projected landing, damped ends as in Umbriel. Nothing moves at rest. A reduced-motion switch replaces movement with fades.
+
+## Look
+Black, a hairline edge, dot-matrix time (drawn as dots, sharp at any size), Space Grotesk text at 15, never below 12. Ink and at most two accents from the picture, fixed greys, a fixed red that only interrupts. Contrast: 7:1 main text, 4.5:1 the rest.
+
+## Every function has a name
+Whatever a key, click or swipe does is a named function: `island msg open launcher`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these through a tiny program that writes one line to a socket.
+
+## Settings
+One file holding only changes, watched, checked key by key. A broken file keeps the last good settings and the clock says which line is wrong. The settings screen edits the same file and keeps its comments.
+
+## Limits it is tested against
+Whole island at rest under 25 MB with everything on; no growth beyond 5 MB after 50 openings; 99% of moving frames under 17 ms; nothing drawn at rest except once a minute; key to picture under 50 ms; ready in under 100 ms.
+The memory limits are goals set from the 4 MB try, not measurements.
+
+## Order of the move from Noctalia
+1. Island beside Noctalia: clock, panel, launcher, swipes, sitting, falling windows.
+2. Volume, brightness, music, battery, network, Bluetooth. Umbriel's keys move over one at a time.
+3. Wallpaper, colours, templates for the other programs.
+4. Notifications, clipboard, night light, tray. Noctalia's bar goes.
+5. Settings screen.
+6. Lock and password agent, tested on the server first.
+7. Noctalia is removed. Then wallpaper depth.
+Each step can be undone alone, and Noctalia stays installed until the end.

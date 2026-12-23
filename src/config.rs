@@ -174,6 +174,9 @@ pub struct Motion {
 pub struct Messages {
     pub volume: bool,
     pub brightness: bool,
+    pub battery: bool,
+    pub low: Vec<u8>,
+    pub low_seconds: f64,
     pub style: Shown,
     pub seconds: f64,
     pub step: f64,
@@ -217,7 +220,7 @@ impl Default for Apps {
             icons_in_list: true,
             columns: 5,
             icon_theme: "Papirus-Dark".into(),
-            terminal: "alacritty -e".into(),
+            terminal: String::new(),
             hidden: vec![],
         }
     }
@@ -257,6 +260,9 @@ impl Default for Messages {
         Messages {
             volume: true,
             brightness: true,
+            battery: true,
+            low: vec![20, 5],
+            low_seconds: 6.0,
             style: Shown::Stretch,
             seconds: 1.6,
             step: 5.0,
@@ -270,6 +276,7 @@ impl Messages {
         match kind {
             Kind::Volume => self.volume,
             Kind::Brightness => self.brightness,
+            Kind::Battery => self.battery,
         }
     }
 }
@@ -284,6 +291,17 @@ impl Default for Behaviour {
             swipe_distance: 300.0,
             close_after: 0.25,
         }
+    }
+}
+
+impl Apps {
+    /// What to put before a program that needs a terminal: the setting, or `$TERMINAL`, which is
+    /// where a system says which one it uses. Nearly every terminal takes `-e`.
+    pub fn in_terminal(&self, system: Option<String>) -> String {
+        if !self.terminal.is_empty() {
+            return self.terminal.clone();
+        }
+        format!("{} -e", system.filter(|name| !name.is_empty()).unwrap_or("xterm".into()))
     }
 }
 
@@ -323,6 +341,7 @@ impl Config {
             ("colours.icon_tint_strength", self.colours.icon_tint_strength, 0.0, 1.0),
             ("motion.speed", self.motion.speed, 0.25, 4.0),
             ("messages.seconds", self.messages.seconds, 0.3, 30.0),
+            ("messages.low_seconds", self.messages.low_seconds, 0.3, 60.0),
             ("messages.step", self.messages.step, 1.0, 50.0),
             ("behaviour.visit_time", self.behaviour.visit_time, 0.2, 60.0),
             ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),
@@ -347,6 +366,9 @@ impl Config {
             if crate::theme::hex(value).is_none() {
                 return Some(format!("colours.{name} must look like \"#d2792c\""));
             }
+        }
+        if self.messages.low.iter().any(|level| !(1..=99).contains(level)) {
+            return Some("messages.low must be numbers from 1 to 99".into());
         }
         if ![12, 24].contains(&self.clock.hours) {
             return Some("clock.hours must be 12 or 24".into());
@@ -431,6 +453,7 @@ mod tests {
         assert!(error("[motion]\nspeed = nan").contains("motion.speed"));
         assert!(error("[motion]\nopen = [0, 1]").contains("motion.open"));
         assert!(error("[colours]\naccent = \"red\"").contains("colours.accent"));
+        assert!(error("[messages]\nlow = [0]").contains("messages.low"));
         assert!(error("[apps]\nview = \"tree\"").contains("line 2"));
         assert!(error("[[[").starts_with("settings"));
     }
@@ -445,6 +468,18 @@ mod tests {
         // written before there was a place to choose
         assert_eq!(toml::from_str::<Remembered>("icons = true").unwrap().place, Place::Follow);
         assert_eq!(Place::Follow.next().next().next(), Place::Follow);
+    }
+
+    #[test]
+    fn the_terminal_is_the_systems_unless_set() {
+        let mut apps = Apps::default();
+        assert_eq!(apps.in_terminal(Some("kitty".into())), "kitty -e");
+        assert_eq!(
+            (apps.in_terminal(None), apps.in_terminal(Some("".into()))),
+            ("xterm -e".into(), "xterm -e".into())
+        );
+        apps.terminal = "foot".into();
+        assert_eq!(apps.in_terminal(Some("kitty".into())), "foot");
     }
 
     #[test]

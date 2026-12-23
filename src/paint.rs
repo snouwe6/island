@@ -167,6 +167,51 @@ impl Canvas<'_> {
         }
         self.line(b, 1.5 * u, c, a);
     }
+    /// A battery, 24 wide: `full` from 0 to 1 in `inside`, with a bolt on it while it is plugged in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn battery(
+        &mut self,
+        x: f64,
+        middle: f64,
+        full: f64,
+        bolt: bool,
+        line: Rgb,
+        inside: Rgb,
+        back: Rgb,
+        a: f64,
+    ) {
+        let (wide, tall, edge) = (21.5, 11.0, 1.2);
+        self.body(x, middle - tall / 2.0, wide, tall, 3.6, line, a);
+        self.body(x + edge, middle - tall / 2.0 + edge, wide - 2.0 * edge, tall - 2.0 * edge, 2.6, back, a);
+        self.body(x + wide + 1.0, middle - 2.0, 1.5, 4.0, 0.75, line, a);
+        let room = wide - 4.0 * edge;
+        if full > 0.0 {
+            let width = (full.min(1.0) * room).max(1.5); // a little is still seen
+            self.body(
+                x + 2.0 * edge,
+                middle - tall / 2.0 + 2.0 * edge,
+                width,
+                tall - 4.0 * edge,
+                1.5,
+                inside,
+                a,
+            );
+        }
+        if bolt {
+            let shape = || {
+                let mut b = PathBuilder::new();
+                let corners = [(1.0, -4.6), (-2.9, 0.7), (-0.4, 0.7), (-1.0, 4.6), (2.9, -0.7), (0.4, -0.7)];
+                for (n, (dx, dy)) in corners.into_iter().enumerate() {
+                    let (px, py) = ((x + wide / 2.0 + dx) as f32, (middle + dy) as f32);
+                    if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+                }
+                b.close();
+                b
+            };
+            self.line(shape(), 2.0, back, a); // so it stands free of what is behind it
+            self.fill(shape(), line, a);
+        }
+    }
     /// A round dot; `x`, `y` is its middle.
     pub fn dot(&mut self, x: f64, y: f64, r: f64, c: Rgb, a: f64) {
         if r > 0.0 {

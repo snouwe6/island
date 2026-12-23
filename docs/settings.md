@@ -126,6 +126,21 @@ When the volume or the brightness changes, the clock becomes a bar for a moment,
 - Over a fullscreen window the bar shows only for the island's own functions, not when something else makes the change.
 - `volume = false` or `brightness = false` hides the bar. The functions still work.
 
+## Battery
+
+The battery shows beside the time for a moment, and only then:
+
+| When | How |
+|---|---|
+| the charger comes or goes | the symbol and how full it is. With the charger in, it has a bolt and your accent |
+| it is low, at the levels in `low` | in red, for `low_seconds`. Once for each level, until the charger has been in |
+| you ask: `island msg battery` | the same, and the answer in words |
+
+- The last level in `low` also shows over a fullscreen window. `low = []` turns the warnings off.
+- An island that starts while the battery is low says so.
+- Several batteries count as one, a big one for more than a small one. Those of mice and headsets do not count.
+- `battery = false` hides all of it. The function still answers.
+
 ## Springs
 
 Everything that moves is a spring, written as `[damping, stiffness]`:

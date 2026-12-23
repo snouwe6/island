@@ -4,7 +4,7 @@ A clock at the top of the screen that becomes whatever is needed. Closed, it is 
 
 It is made for the [Umbriel](docs/umbriel.md) window manager, in plain Rust with its own drawing: about 8 MB of memory, no processor time at rest.
 
-It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume and brightness. [docs/design.md](docs/design.md) says what comes next.
+It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume, brightness and battery. [docs/design.md](docs/design.md) says what comes next.
 
 ## Try it
 

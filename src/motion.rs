@@ -45,6 +45,8 @@ pub struct Motion {
     pub rise: Spring,
     /// 0 is only the clock, 1 shows a message such as the volume.
     pub message: Spring,
+    /// 0 gives the message the clock's place, 1 puts it beside the time, as the battery is.
+    pub beside: Spring,
     /// How full its bar is.
     pub level: Spring,
 }
@@ -64,12 +66,13 @@ impl Motion {
             caret: Spring::new(0.0, 0.1),
             rise: Spring::new(0.0, 0.1),
             message: Spring::new(0.0, 0.002),
+            beside: Spring::new(0.0, 0.002),
             level: Spring::new(0.0, 0.001),
         }
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 12] {
+    fn all(&self) -> [&Spring; 13] {
         [
             &self.open,
             &self.x,
@@ -82,12 +85,13 @@ impl Motion {
             &self.caret,
             &self.rise,
             &self.message,
+            &self.beside,
             &self.level,
         ]
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 12] = [
+        let all: [&mut Spring; 13] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -99,6 +103,7 @@ impl Motion {
             &mut self.caret,
             &mut self.rise,
             &mut self.message,
+            &mut self.beside,
             &mut self.level,
         ];
         all.into_iter().for_each(|s| s.tick(now));

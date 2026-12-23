@@ -63,6 +63,10 @@ The clock stretches sideways into a slim bar and settles back; a card below the 
 | Hearing the volume | the PulseAudio protocol with the crate `pulseaudio`, which PipeWire answers too | `pactl subscribe`: a program that must be installed, that stays behind when the shell crashes, and that answers in the user's language. PipeWire's own library: more code, and C |
 | Hearing the brightness | inotify on the backlight's files | the kernel's event socket, as others do: more code and a thread, for the same news |
 | Setting the brightness | logind through the crate `rustbus` | the crate `zbus`: 0.9 MB and three threads for one call, against 0.13 MB and none |
+| Hearing the charger | the kernel's announcements, and one look a minute without a charger | UPower: one more service that must run, for the same news. Looking every few seconds, as others do: wakes the processor for nothing |
+| Reading the battery | a thread | in the loop: reading the level took 22 to 29 ms on the owner's laptop, and a picture has 17 |
+| Is it plugged in? | the charger says so | the battery: it notices seconds later, and one held at a limit wavers, which made another shell announce the charger again and again |
+| When it is low | 20 and 5%, where UPower also draws the line | more levels: a setting |
 | Several at once | the newest replaces the one before | a queue: news about a volume nobody is touching any more |
 
 ## Every function has a name

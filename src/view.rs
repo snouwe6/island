@@ -7,7 +7,7 @@ use crate::clock::Now;
 use crate::config::{Place, Shown};
 use crate::icons::{Icon, Icons};
 use crate::layout::{Bar, EDGE, FIELD, GAP, Layout, Switch};
-use crate::message::Kind;
+use crate::message::{Kind, Tone};
 use crate::motion::Motion;
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
@@ -33,8 +33,8 @@ pub struct View<'a> {
     pub icons_in_list: bool,
     /// Shown in the footer.
     pub trouble: Option<&'a str>,
-    /// What the bar shows: its level, and whether it is silent.
-    pub message: Option<(Kind, (f64, bool))>,
+    /// What is shown for a moment: how full it is, and how it should look.
+    pub message: Option<(Kind, (f64, Tone))>,
 }
 
 /// The island's outline at this moment, on its sheet.
@@ -66,23 +66,31 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
 
     // How far the clock has widened under the pointer, 0 to 1.
     let message = v.motion.message.value.clamp(0.0, 1.0);
-    let stretch = (v.layout.message.0 - v.motion.width.value) * v.motion.message.value.max(0.0) * (1.0 - k);
+    let beside = v.motion.beside.value.clamp(0.0, 1.0);
+    let stretch = (v.layout.message_width(v.motion.beside.value) - v.motion.width.value)
+        * v.motion.message.value.max(0.0)
+        * (1.0 - k);
     let widened =
         ((s.width - stretch - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
     // A bar in the clock's place: the time makes room for it. On the panel both fit.
-    let faded = match v.layout.style {
-        Shown::Stretch => (message * 2.5).min(1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0),
-        Shown::Card => 0.0,
+    // The battery goes beside the time, where the date is under the pointer.
+    let (faded, aside) = match v.layout.style {
+        Shown::Stretch => {
+            let taken = (message * 2.5).min(1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0);
+            (taken * (1.0 - beside), taken * beside)
+        }
+        Shown::Card => (0.0, 0.0),
     };
     if faded < 1.0 {
-        clock(c, v, s, k, widened, faded);
+        clock(c, v, s, k, widened.max(aside), faded);
     }
 
     let Some(words) = words else { return };
     let clip =
         Clip { left: s.x + 6.0, top: s.y + 2.0, right: s.x + s.width - 6.0, bottom: s.y + s.height - 2.0 };
 
-    let date = ((widened - 0.45) / 0.55).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0) * (1.0 - faded);
+    let date =
+        ((widened - 0.45) / 0.55).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0) * (1.0 - faded - aside);
     if date > 0.0 && open < 0.2 {
         let y = s.y + (v.layout.clock.1 - 18.0) / 2.0;
         c.text(words, &v.now.date, s.x + v.layout.clock.0 - 2.0, y, 13.0, v.theme.dim, date, clip);
@@ -93,10 +101,19 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     {
         let closed = ((message - 0.45) / 0.45).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0);
         let opened = message * ((open - 0.6) / 0.4).clamp(0.0, 1.0);
+        // While one kind makes room for another, it is only seen in its own place.
+        let is_battery = message_now.0 == Kind::Battery;
+        let closed = match v.layout.style {
+            Shown::Stretch => closed * if is_battery { beside } else { 1.0 - beside },
+            Shown::Card => closed,
+        };
         for (alpha, is_open) in [(closed, false), (opened, true)] {
-            if alpha > 0.0
-                && let Some(bar) = v.layout.bar(s.width, is_open)
-            {
+            if alpha <= 0.0 {
+                continue;
+            }
+            if is_battery {
+                battery(c, words, v, message_now.1, is_open, s, alpha, clip);
+            } else if let Some(bar) = v.layout.bar(s.width, is_open) {
                 level(c, words, v, message_now, bar, s, alpha, clip);
             }
         }
@@ -140,7 +157,7 @@ fn level(
     c: &mut Canvas,
     words: &mut Words,
     v: &View,
-    (kind, (level, silent)): (Kind, (f64, bool)),
+    (kind, (level, tone)): (Kind, (f64, Tone)),
     bar: Bar,
     s: Shape,
     alpha: f64,
@@ -148,12 +165,14 @@ fn level(
 ) {
     const THICK: f64 = 6.0;
     let theme = v.theme;
+    let silent = tone == Tone::Muted;
     let (x, middle) = (s.x + bar.x, s.y + bar.middle);
     let symbol = s.x + bar.symbol();
     let ink = if silent { theme.dim } else { theme.ink };
     match kind {
         Kind::Volume => c.speaker(symbol, middle, 16.0, (!silent).then_some(level), ink, alpha),
         Kind::Brightness => c.sun(symbol, middle, 16.0, level, ink, alpha),
+        Kind::Battery => {} // has no bar, see `battery`
     }
     c.body(x, middle - THICK / 2.0, bar.width, THICK, THICK / 2.0, theme.field, alpha);
     // Never thinner than it is round, so a little is still seen.
@@ -166,6 +185,44 @@ fn level(
     let number = format!("{:.0}", level * 100.0);
     let width = words.width(&number, 13.0, c.scale);
     c.text(words, &number, s.x + bar.number() - width, middle - 9.0, 13.0, ink, alpha, clip);
+}
+
+/// The battery: a symbol and a number, beside the time. On a card and on the panel there is room for words.
+#[allow(clippy::too_many_arguments)]
+fn battery(
+    c: &mut Canvas,
+    words: &mut Words,
+    v: &View,
+    (full, tone): (f64, Tone),
+    is_open: bool,
+    s: Shape,
+    alpha: f64,
+    clip: Clip,
+) {
+    const SYMBOL: f64 = 24.0;
+    let theme = v.theme;
+    let (inside, ink, say) = match tone {
+        Tone::Low => (theme.alarm, theme.alarm, "Battery low"),
+        Tone::Plugged => (theme.accent, theme.ink, "Plugged in"),
+        _ => (theme.ink, theme.ink, "On battery"),
+    };
+    let number = format!("{:.0}%", full * 100.0);
+    let width = words.width(&number, 13.0, c.scale);
+    let mut alpha = alpha;
+    let (symbol, right, middle) = if v.layout.style == Shown::Stretch && !is_open {
+        let right = s.x + s.width - GAP;
+        let symbol = right - width - 6.0 - SYMBOL;
+        // Not before it is clear of the time.
+        alpha *= ((symbol - s.x - v.layout.clock.0 + 8.0) / 12.0).clamp(0.0, 1.0);
+        (symbol, right, s.y + v.layout.clock.1 / 2.0)
+    } else {
+        let Some(bar) = v.layout.bar(s.width, is_open) else { return };
+        let symbol = s.x + bar.symbol();
+        c.text(words, say, symbol + SYMBOL + 10.0, s.y + bar.middle - 9.0, 13.0, ink, alpha, clip);
+        (symbol, s.x + bar.number(), s.y + bar.middle)
+    };
+    c.battery(symbol, middle, full, tone == Tone::Plugged, ink, inside, theme.background, alpha);
+    c.text(words, &number, right - width, middle - 9.0, 13.0, ink, alpha, clip);
 }
 
 /// The open panel. `x`, `y` is its top left corner, `right` its right edge at this moment.

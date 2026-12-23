@@ -1,9 +1,10 @@
-//! Volume and brightness on the island: hearing about changes, showing them, and changing them with
-//! functions, a click, a drag or two fingers.
+//! Volume, brightness and battery on the island: hearing about changes, showing them, and changing the
+//! first two with functions, a click, a drag or two fingers.
 
 use crate::app::App;
+use crate::battery::{News, news};
 use crate::layout::Spot;
-use crate::message::Kind;
+use crate::message::{Kind, Tone};
 use crate::picker::steps;
 use crate::sound::Loudness;
 
@@ -43,11 +44,22 @@ fn is_change(before: Option<&Loudness>, after: &Loudness) -> bool {
 }
 
 impl App {
-    /// How full the bar is, and whether it is silent.
-    pub fn level(&self, kind: Kind) -> Option<(f64, bool)> {
+    /// How full it is, and how it should look.
+    pub fn level(&self, kind: Kind) -> Option<(f64, Tone)> {
         match kind {
-            Kind::Volume => self.loudness.as_ref().map(|l| (l.level, l.muted)),
-            Kind::Brightness => self.light.map(|l| (l, false)),
+            Kind::Volume => {
+                self.loudness.as_ref().map(|l| (l.level, if l.muted { Tone::Muted } else { Tone::Plain }))
+            }
+            Kind::Brightness => self.light.map(|l| (l, Tone::Plain)),
+            Kind::Battery => self.power.map(|p| {
+                let low = self.config.messages.low.iter().any(|level| p.percent <= *level);
+                let tone = match (p.plugged, low) {
+                    (true, _) => Tone::Plugged,
+                    (false, true) => Tone::Low,
+                    (false, false) => Tone::Plain,
+                };
+                (p.percent as f64 / 100.0, tone)
+            }),
         }
     }
 
@@ -73,17 +85,47 @@ impl App {
         }
     }
 
-    /// Let the bar move from `before` to where it is now, and show it for a moment.
-    fn show_level(&mut self, kind: Kind, before: Option<f64>, own: bool) {
+    /// The charger came or went, or the battery got emptier.
+    pub fn feel(&mut self) {
+        let after = self.battery.as_ref().and_then(|b| b.read());
+        let before = std::mem::replace(&mut self.power, after);
+        let Some(after) = after else { return };
         let settings = &self.config.messages;
-        let (wanted, seconds) = (settings.shows(kind), settings.seconds);
-        let (Some((level, _)), true) = (self.level(kind), wanted) else { return };
+        match news(before, after, &settings.low, &mut self.warned) {
+            None => {}
+            Some(News::Power) => self.show_level(Kind::Battery, None, false),
+            Some(low) => {
+                self.show_for(Kind::Battery, None, low == News::Critical, settings.low_seconds);
+            }
+        }
+    }
+
+    /// The function `battery`: show it, and say how it is.
+    pub fn call_battery(&mut self) -> Result<String, String> {
+        let power = self.power.ok_or("there is no battery")?;
+        self.show_level(Kind::Battery, None, true);
+        Ok(format!("{}{}", power.percent, if power.plugged { " plugged in" } else { "" }))
+    }
+
+    /// Let the bar move from `before` to where it is now, and show it for a moment.
+    fn show_level(&mut self, kind: Kind, before: Option<f64>, on_top: bool) {
+        self.show_for(kind, before, on_top, self.config.messages.seconds);
+    }
+
+    fn show_for(&mut self, kind: Kind, before: Option<f64>, on_top: bool, seconds: f64) {
+        let (Some((level, _)), true) = (self.level(kind), self.config.messages.shows(kind)) else { return };
         let now = self.now();
+        let beside = if kind == Kind::Battery { 1.0 } else { 0.0 };
+        if self.motion.message.value < 0.1 {
+            self.motion.beside.hold(beside);
+        } else {
+            self.motion.beside.go(beside, self.feels.close, now);
+        }
         if self.messages.last() != Some(kind) || self.motion.message.value < 0.1 {
             self.motion.level.hold(before.unwrap_or(level));
         }
         self.motion.level.go(level, self.feels.level, now);
-        self.messages.show(kind, own, now + seconds);
+        self.messages.show(kind, on_top, now + seconds);
         self.motion.message.go(1.0, self.feels.open, now);
         self.draw();
     }
@@ -116,6 +158,7 @@ impl App {
                 let Some(brightness) = &mut self.brightness else { return };
                 self.light = Some(brightness.set(level));
             }
+            Kind::Battery => return,
         }
         self.show_level(kind, before, true);
     }
@@ -133,6 +176,7 @@ impl App {
         let missing = match kind {
             Kind::Volume => "there is no sound output",
             Kind::Brightness => "this screen's brightness cannot be set",
+            Kind::Battery => "there is no battery",
         };
         let (now, _) = self.level(kind).ok_or(missing)?;
         match words.trim() {
@@ -140,13 +184,15 @@ impl App {
             "mute" if kind == Kind::Volume => self.mute(),
             words => self.set_level(kind, wanted(words, now, self.config.messages.step)?),
         }
-        let (level, muted) = self.level(kind).ok_or(missing)?;
-        Ok(format!("{}{}", percent(level), if muted { " muted" } else { "" }))
+        let (level, tone) = self.level(kind).ok_or(missing)?;
+        Ok(format!("{}{}", percent(level), if tone == Tone::Muted { " muted" } else { "" }))
     }
 
     /// The pointer pressed. True when that was for the bar.
     pub fn press_level(&mut self) -> bool {
-        let Some(kind) = self.messages.shown().filter(|_| self.motion.message.value > 0.6) else {
+        // The battery has nothing to press; there, a click opens the panel as always.
+        let shown = self.messages.shown().filter(|kind| *kind != Kind::Battery);
+        let Some(kind) = shown.filter(|_| self.motion.message.value > 0.6) else {
             return false;
         };
         match self.layout.spot(self.on_island(), self.shape.width, self.is_open()) {
@@ -188,7 +234,7 @@ impl App {
 
     /// Two fingers over the closed island: up is more.
     pub fn scroll_level(&mut self, by: f64) {
-        let kind = self.messages.shown().unwrap_or(Kind::Volume);
+        let kind = self.messages.shown().filter(|k| *k != Kind::Battery).unwrap_or(Kind::Volume);
         let more = steps(&mut self.scrolled, by, PERCENT) as f64;
         let Some((level, _)) = self.level(kind).filter(|_| more != 0.0) else { return };
         let level = percent(level) as f64;

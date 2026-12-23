@@ -4,7 +4,7 @@ Both projects below are under the MIT licence, which follows once for each. No f
 
 ## kumaUI
 
-https://github.com/Letdown2491/kumaUI. `src/sound.rs`: subscribing to the sound server with only the protocol half of the crate `pulseaudio`, the limit on the length of an answer, and growing pauses between attempts.
+https://github.com/Letdown2491/kumaUI. `src/sound.rs`: subscribing to the sound server with only the protocol half of the crate `pulseaudio`, the limit on the length of an answer, and growing pauses between attempts. `src/battery.rs`: hearing the kernel's announcements without a helper program, counting lost ones as ours, a pause between looks, and warning once per level until the charger has been in.
 
     MIT License
     
@@ -56,4 +56,4 @@ https://github.com/Trendorin/yami. `src/brightness.rs`: which backlight to choos
 
 ## Only ideas, no code
 
-Mandara (a cookie the server accepts), mist (another output is not a change of volume), Tide Island (keep the balance, spare Bluetooth) and PixelPerch (the same message again only stays longer).
+Mandara (a cookie the server accepts), mist (another output is not a change of volume), Tide Island (keep the balance, spare Bluetooth) and PixelPerch (the same message again only stays longer), isle (a battery held at a limit must not announce the charger again).

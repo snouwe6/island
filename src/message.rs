@@ -7,6 +7,7 @@
 pub enum Kind {
     Volume,
     Brightness,
+    Battery,
 }
 
 impl Kind {
@@ -14,24 +15,36 @@ impl Kind {
         match self {
             Kind::Volume => "volume",
             Kind::Brightness => "brightness",
+            Kind::Battery => "battery",
         }
     }
+}
+
+/// How what is shown should look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    Plain,
+    Muted,
+    /// The battery, with the charger in.
+    Plugged,
+    /// The battery is low.
+    Low,
 }
 
 #[derive(Default)]
 pub struct Messages {
     shown: Option<Kind>,
     until: f64,
-    /// The user's own doing, through a function of the island. It may show over a fullscreen window.
-    own: bool,
+    /// It may show over a fullscreen window: the user's own doing, or a battery that is nearly empty.
+    on_top: bool,
     /// Still needed to draw it while it leaves.
     last: Option<Kind>,
 }
 
 impl Messages {
     /// Show it from now on. The same kind again only stays longer.
-    pub fn show(&mut self, kind: Kind, own: bool, until: f64) {
-        (self.shown, self.last, self.own, self.until) = (Some(kind), Some(kind), own, until);
+    pub fn show(&mut self, kind: Kind, on_top: bool, until: f64) {
+        (self.shown, self.last, self.on_top, self.until) = (Some(kind), Some(kind), on_top, until);
     }
 
     /// Somebody is busy with it: keep it at least until then.
@@ -61,9 +74,9 @@ impl Messages {
         self.last
     }
 
-    /// Is, or was, the last one the user's own doing?
-    pub fn is_own(&self) -> bool {
-        self.own
+    /// May, or might, the last one show over a fullscreen window?
+    pub fn is_on_top(&self) -> bool {
+        self.on_top
     }
 }
 
@@ -77,10 +90,10 @@ mod tests {
         assert_eq!((m.shown(), m.expires(9.0), m.next()), (None, false, f64::MAX));
         m.show(Kind::Volume, false, 2.0);
         m.show(Kind::Brightness, true, 3.0);
-        assert_eq!((m.shown(), m.is_own(), m.next()), (Some(Kind::Brightness), true, 3.0));
+        assert_eq!((m.shown(), m.is_on_top(), m.next()), (Some(Kind::Brightness), true, 3.0));
         assert!(!m.expires(2.9));
         assert!(m.expires(3.0));
-        assert_eq!((m.shown(), m.last(), m.is_own()), (None, Some(Kind::Brightness), true));
+        assert_eq!((m.shown(), m.last(), m.is_on_top()), (None, Some(Kind::Brightness), true));
         assert!(!m.expires(4.0), "only once");
     }
 

@@ -15,6 +15,8 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `touch.py` | pointer and two fingers, over a window that wants the focus too |
 | `icons.py` | list and icons, tint, settings and wallpaper that change while it runs, mistakes in the settings |
 | `place.py` | following, visiting and staying at the top, and choosing it on the panel |
+| `battery.py` | the battery: charger in and out, low, nearly empty over fullscreen, from the start, as a card, switched off. It has a battery of its own |
+| `start.py` | the start script tidies up however the island ends. It needs no screen: everything it calls is a stand-in |
 | `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
 | `again.py` | typing still works after the island restarts |
 
@@ -32,3 +34,7 @@ nix-shell --run 'tests/run python3 tests/icons.py target/release/island /tmp/loo
 ```
 
 To add a check, put a line `check("what should be true", result)` in one of them. `helpers.py` has the keys, the pointer and the measuring. Watch it fail once before you make it pass.
+
+## By hand
+
+The kernel announces chargers, and no test can pretend to be the kernel. After a change to `battery.rs`: run the island, pull the charger out, and put it back. Both should show within a second.

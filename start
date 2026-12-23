@@ -33,6 +33,8 @@ fi
 
 # Also after a crash: give Umbriel its own window animations back, and start the gestures again.
 tidy() {
+  # When its window closes, systemd ends everything that is left of it. Not before this is done.
+  trap '' INT TERM HUP
   for key in in.curve in.duration_ms in.effect out.curve out.duration_ms out.effect; do
     umbriel config unset "animation.windows_$key" >/dev/null 2>&1
   done

@@ -25,7 +25,7 @@ names = true             # show names under the icons
 icons_in_list = true     # show a small icon before each name in the list
 columns = 5              # icons beside each other
 icon_theme = "Papirus-Dark"   # a folder in share/icons; "hicolor" is always tried too
-terminal = "alacritty -e"     # starts programs that need a terminal
+terminal = ""            # starts programs that need a terminal, like "kitty -e"; "" is $TERMINAL
 hidden = []              # names to leave out, for example ["Qt5 Settings", "Neovim"]
 
 [colours]
@@ -51,6 +51,9 @@ level = [1.0, 1000]      # how full the volume and brightness bars are
 [messages]
 volume = true            # show the volume for a moment when it changes
 brightness = true        # and the brightness of a laptop's screen
+battery = true           # show the battery when the charger comes or goes, and when it is low
+low = [20, 5]            # percent at which it is low; the last one also shows over fullscreen
+low_seconds = 6          # how long low stays
 style = "stretch"        # "stretch": the clock becomes a bar; "card": the bar comes out below the clock
 seconds = 1.6            # how long it stays
 step = 5                 # percent for one press of a key

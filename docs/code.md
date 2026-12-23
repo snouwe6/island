@@ -9,6 +9,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
  keys and scripts ─────────── control.rs ─┤    state      what goes     shapes       memory the
  sound server ─────────────── sound.rs ───┤
  backlight ────────────────── brightness.rs┤
+ battery, charger ─────────── battery.rs ─┤
  settings, wallpaper ──────── watch.rs ───┘               where                      screen reads
 ```
 
@@ -26,9 +27,10 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `config.rs` | The settings, their checks, and what is remembered |
 | `control.rs` | The functions with names, and the socket they are called through |
 | `message.rs` | What is shown for a moment, and until when |
-| `levels.rs` | Volume and brightness: hearing, showing, changing |
+| `levels.rs` | Volume, brightness and battery: hearing, showing, changing |
 | `sound.rs` | Talks with the sound server, on a thread of its own |
 | `brightness.rs` | Reads and sets the backlight |
+| `battery.rs` | Hears the charger and reads the battery, on a thread of its own, and decides what is news |
 | `picker.rs` | Search and choice |
 | `apps.rs` | Finds programs, and ranks them for a search |
 | `icons.rs` | Finds, draws, tints and keeps icons |

@@ -8,6 +8,7 @@ use std::time::Instant;
 use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_output::WlOutput;
 
+use crate::battery::{Battery, Power};
 use crate::brightness::Brightness;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
@@ -88,7 +89,7 @@ pub struct App {
     /// What went wrong, shown in the footer.
     pub trouble: Option<String>,
 
-    // Volume and brightness, and showing them. `levels.rs` has what they do.
+    // Volume, brightness and battery, and showing them. `levels.rs` has what they do.
     pub messages: Messages,
     pub sound: Option<Sound>,
     pub loudness: Option<Loudness>,
@@ -96,6 +97,10 @@ pub struct App {
     pub sound_settles: f64,
     pub brightness: Option<Brightness>,
     pub light: Option<f64>,
+    pub battery: Option<Battery>,
+    pub power: Option<Power>,
+    /// The lowest battery level that was already told.
+    pub warned: Option<u8>,
     /// The bar the pointer holds.
     pub dragged: Option<Kind>,
 
@@ -160,6 +165,9 @@ impl App {
             sound_settles: 0.0,
             light: None,
             brightness: Brightness::start(),
+            battery: Battery::start(),
+            power: None,
+            warned: None,
             dragged: None,
             place: Place::Follow,
             visit: None,
@@ -381,7 +389,7 @@ impl App {
     pub fn launch(&mut self) {
         let Some(app) = self.picker.chosen_app() else { return };
         let command = match app.terminal {
-            true => format!("{} {}", self.config.apps.terminal, app.exec),
+            true => format!("{} {}", self.config.apps.in_terminal(std::env::var("TERMINAL").ok()), app.exec),
             false => app.exec.clone(),
         };
         match umbriel::spawn(&command) {
@@ -775,10 +783,10 @@ impl App {
         }
     }
 
-    /// Over a fullscreen window only what the user just asked for, until it has shrunk away.
+    /// Over a fullscreen window only what the user just asked for or must know, until it has shrunk away.
     pub fn is_hidden(&self) -> bool {
         let message = self.messages.shown().is_some() || self.motion.message.moving;
-        self.hidden && !(message && self.messages.is_own())
+        self.hidden && !(message && self.messages.is_on_top())
     }
 
     /// Put the piece of screen where the island is, and say where on it the island goes.
@@ -790,7 +798,7 @@ impl App {
         // Moving fast sideways makes it longer and flatter.
         let hurry = (m.x.speed.abs() * 0.022).min(46.0);
         let message = m.message.value.max(0.0);
-        let width = mix(m.width.value, self.layout.message.0, message);
+        let width = mix(m.width.value, self.layout.message_width(m.beside.value), message);
         let height = mix(self.layout.clock.1, self.layout.message.1, message);
         let clock = (width + hurry + swell * 1.6, height - hurry * 0.16 + swell);
         let width = mix(clock.0, self.layout.panel.0, open).max(24.0);

@@ -4,6 +4,7 @@
 
 mod app;
 mod apps;
+mod battery;
 mod brightness;
 mod clock;
 mod config;
@@ -179,6 +180,7 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             fingers.as_ref().map_or(-1, |f| f.fd()),
             app.sound.as_ref().map_or(-1, |s| s.fd()),
             app.brightness.as_ref().map_or(-1, |b| b.fd()),
+            app.battery.as_ref().map_or(-1, |b| b.fd()),
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -219,6 +221,9 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         }
         if has(6) {
             app.see();
+        }
+        if has(7) {
+            app.feel();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

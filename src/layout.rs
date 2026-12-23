@@ -32,6 +32,8 @@ const PLACE_SWITCH: f64 = 124.0;
 /// Size of the closed island while it shows a message: stretched, and as a card below the clock.
 const STRETCHED: f64 = 280.0;
 const CARD: (f64, f64) = (240.0, 44.0);
+/// How much wider the clock gets for the battery beside the time.
+const BATTERY: f64 = 92.0;
 /// Room beside a bar for its symbol and its number.
 const SYMBOL: f64 = 28.0;
 const NUMBER: f64 = 40.0;
@@ -103,6 +105,8 @@ pub struct Layout {
     pub sheet: (f64, f64),
     /// The closed island while it shows a message.
     pub message: (f64, f64),
+    /// Its width when the message is beside the time.
+    beside: f64,
     pub style: Shown,
     list: Places,
     grid: Places,
@@ -131,6 +135,10 @@ impl Layout {
                 Shown::Stretch => (STRETCHED.max(clock.0), clock.1),
                 Shown::Card => (CARD.0.max(clock.0), clock.1 + CARD.1),
             },
+            beside: match config.messages.style {
+                Shown::Stretch => clock.0 + BATTERY,
+                Shown::Card => CARD.0.max(clock.0),
+            },
             style: config.messages.style,
             list: places(1, 40.0, 20.0),
             grid: places(config.apps.columns, 80.0, 40.0),
@@ -139,6 +147,12 @@ impl Layout {
 
     pub fn places(&self, icons: bool) -> Places {
         if icons { self.grid } else { self.list }
+    }
+
+    /// Width of the closed island with a message in the clock's place (0), beside the time (1), or on
+    /// its way from one to the other.
+    pub fn message_width(&self, beside: f64) -> f64 {
+        self.message.0 + (self.beside - self.message.0) * beside
     }
 
     /// Where a message's bar goes on an island this wide. None when a narrow panel has no room.

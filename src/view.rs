@@ -48,6 +48,8 @@ pub struct View<'a> {
     /// What is shown for a moment: how full it is, and how it should look.
     pub message: Option<(Kind, (f64, Tone))>,
     pub music: Option<Song<'a>>,
+    /// The battery on the open panel. None: there is none, or it is not wanted.
+    pub power: Option<(f64, Tone)>,
 }
 
 /// The song that plays, or was paused.
@@ -58,6 +60,8 @@ pub struct Song<'a> {
     /// How far it is, 0 to 1, and in seconds.
     pub progress: Option<(f64, f64)>,
     pub pressed: Option<Touch>,
+    /// The pointer is where a click leads to the program that plays.
+    pub pointed: bool,
 }
 
 /// The island's outline at this moment, on its sheet.
@@ -135,7 +139,9 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
             Shown::Card => closed,
         };
         for (alpha, is_open) in [(closed, false), (opened, true)] {
-            if alpha <= 0.0 {
+            // On the panel the battery has a place of its own, which has just changed.
+            let twice = is_open && is_battery && v.power.is_some();
+            if alpha <= 0.0 || twice {
                 continue;
             }
             if is_battery {
@@ -303,6 +309,9 @@ fn level(
     c.text(words, &number, s.x + bar.number() - width, middle - 9.0, 13.0, ink, alpha, clip);
 }
 
+/// Width of the battery's symbol.
+const SYMBOL: f64 = 24.0;
+
 /// The battery: a symbol and a number, beside the time. On a card and on the panel there is room for words.
 #[allow(clippy::too_many_arguments)]
 fn battery(
@@ -315,7 +324,6 @@ fn battery(
     alpha: f64,
     clip: Clip,
 ) {
-    const SYMBOL: f64 = 24.0;
     let theme = v.theme;
     let (inside, ink, say) = match tone {
         Tone::Low => (theme.alarm, theme.alarm, "Battery low"),
@@ -389,8 +397,21 @@ impl Panel<'_, '_> {
 
     fn header(&mut self) {
         let (now, theme) = (self.v.now, self.v.theme);
-        self.text_right(now.day, EDGE, 27.0, 15.0, theme.ink);
-        self.text_right(&now.date, EDGE, 47.0, 13.0, theme.dim);
+        let Some((full, tone)) = self.v.power else {
+            self.text_right(now.day, EDGE, 27.0, 15.0, theme.ink);
+            return self.text_right(&now.date, EDGE, 47.0, 13.0, theme.dim);
+        };
+        let (inside, ink) = match tone {
+            Tone::Low => (theme.alarm, theme.alarm),
+            Tone::Plugged => (theme.accent, theme.ink),
+            _ => (theme.ink, theme.ink),
+        };
+        let number = format!("{:.0}%", full * 100.0);
+        self.text_right(&number, EDGE + SYMBOL + 6.0, 27.0, 13.0, ink);
+        let (x, middle) = (self.right - EDGE - SYMBOL, self.y + 36.0);
+        let bolt = tone == Tone::Plugged;
+        self.c.battery(x, middle, full, bolt, ink, inside, theme.background, self.alpha);
+        self.text_right(&now.short_date(), EDGE, 47.0, 13.0, theme.dim);
     }
 
     fn field(&mut self) {
@@ -592,11 +613,17 @@ impl Panel<'_, '_> {
             return self.text("Nothing plays", left, top + 28.0, 15.0, theme.dim);
         };
         let player = song.player;
-        let lower = if player.artist.is_empty() { &player.name } else { &player.artist };
+        let program = if player.program.name.is_empty() { &player.name } else { &player.program.name };
+        let go = format!("Go to {program}");
+        let (lower, colour) = match song.pointed {
+            true => (&go, theme.accent),
+            false if player.artist.is_empty() => (program, theme.dim),
+            false => (&player.artist, theme.dim),
+        };
         let title = self.words.shorten(&player.title, 15.0, right - left, self.c.scale);
         let lower = self.words.shorten(lower, 13.0, right - left, self.c.scale);
         self.text(&title, left, top + 8.0, 15.0, theme.ink);
-        self.text(&lower, left, top + 28.0, 13.0, theme.dim);
+        self.text(&lower, left, top + 28.0, 13.0, colour);
 
         let middle = place.bar() - up;
         match (place.song, song.progress, player.length) {

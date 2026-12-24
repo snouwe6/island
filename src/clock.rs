@@ -9,6 +9,13 @@ pub struct Now {
     pub date: String,
 }
 
+impl Now {
+    /// "Wed 23 December"
+    pub fn short_date(&self) -> String {
+        format!("{} {}", &self.day[..3], self.date)
+    }
+}
+
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS: [&str; 12] = [
     "January",

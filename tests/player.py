@@ -14,6 +14,32 @@ NAME = sys.argv[1]
 READ = PropertyAccess.READ
 
 
+ABOUT = {"identity": NAME, "entry": "", "raise": False, **json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")}
+
+
+class Program(ServiceInterface):
+    """The program behind the player."""
+
+    def __init__(self):
+        super().__init__("org.mpris.MediaPlayer2")
+
+    @method()
+    def Raise(self):
+        print("Raise", flush=True)
+
+    @dbus_property(access=READ)
+    def Identity(self) -> "s":
+        return ABOUT["identity"]
+
+    @dbus_property(access=READ)
+    def DesktopEntry(self) -> "s":
+        return ABOUT["entry"]
+
+    @dbus_property(access=READ)
+    def CanRaise(self) -> "b":
+        return ABOUT["raise"]
+
+
 class Player(ServiceInterface):
     def __init__(self):
         super().__init__("org.mpris.MediaPlayer2.Player")
@@ -100,6 +126,7 @@ async def main():
     bus = await MessageBus().connect()
     player = Player()
     bus.export("/org/mpris/MediaPlayer2", player)
+    bus.export("/org/mpris/MediaPlayer2", Program())
     await bus.request_name("org.mpris.MediaPlayer2." + NAME)
     lines = asyncio.StreamReader()
     await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(lines), sys.stdin)

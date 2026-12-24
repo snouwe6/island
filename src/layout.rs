@@ -1,8 +1,8 @@
 //! Where everything is on the open panel, in points from its top left corner.
 //!
 //! ```text
-//!   22:58                      Wednesday     header
-//!                            23 December
+//!   22:58                      82% battery   header
+//!                        Wed 23 December
 //!   [ Search                            ]    FIELD
 //!   program   program   program   program    places: a list or a grid
 //!   cover   song   ◀ ▶ ▶                    player, while there is music
@@ -42,7 +42,7 @@ const SYMBOL: f64 = 28.0;
 const NUMBER: f64 = 40.0;
 /// Where the message goes on the open panel: between the time and the date.
 const BESIDE_TIME: f64 = 180.0;
-const BESIDE_DATE: f64 = 104.0;
+const BESIDE_DATE: f64 = 120.0;
 /// A bar shorter than this is of no use.
 const SHORTEST: f64 = 60.0;
 
@@ -80,6 +80,8 @@ pub enum Touch {
     Next,
     /// The song's bar, at this part of it.
     Song(f64),
+    /// The cover and the song's name: to the program that plays it.
+    Program,
 }
 
 impl Player {
@@ -246,9 +248,16 @@ impl Layout {
         if let Some((touch, _)) = player.buttons().into_iter().find(|b| (x - b.1).abs() <= BUTTON / 2.0) {
             return Some(touch);
         }
-        let (from, to) = player.song?;
-        let near = (y - player.bar()).abs() <= 11.0 && (from - 6.0..=to + 6.0).contains(&x);
-        near.then(|| Touch::Song(self.along_song(x)))
+        if let Some((from, to)) = player.song
+            && (y - player.bar()).abs() <= 11.0
+            && (from - 6.0..=to + 6.0).contains(&x)
+        {
+            return Some(Touch::Song(self.along_song(x)));
+        }
+        // Not between the bar and the name: a finger that misses the bar must not leave the panel.
+        let on_cover = x < player.text.0;
+        let on_name = x < player.text.1 && y < player.bar() - 14.0;
+        (on_cover || on_name).then_some(Touch::Program)
     }
 
     pub fn places(&self, icons: bool) -> Places {
@@ -438,7 +447,9 @@ mod tests {
         }
         let (from, to) = p.song.unwrap();
         assert_eq!(l.touch(((from + to) / 2.0, p.bar())), Some(Touch::Song(0.5)));
-        assert_eq!((l.touch((60.0, p.top + 20.0)), l.touch((from + 9.0, p.top + 10.0))), (None, None));
+        let to_program = [(60.0, 20.0), (60.0, 60.0), (from + 9.0, 10.0)];
+        assert!(to_program.iter().all(|(x, y)| l.touch((*x, p.top + y)) == Some(Touch::Program)));
+        assert_eq!((l.touch((from + 9.0, p.top + 46.0)), l.touch((from - 20.0, p.bar()))), (None, None));
         assert!(l.switch_at((480.0, l.footer() + 6.0)).is_some());
         l.show_player(false);
         assert_eq!((l.panel, l.touch((400.0, p.top + 38.0))), (before.panel, None));

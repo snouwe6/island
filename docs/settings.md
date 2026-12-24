@@ -128,7 +128,9 @@ When the volume or the brightness changes, the clock becomes a bar for a moment,
 
 ## Battery
 
-The battery shows beside the time for a moment, and only then:
+The open panel always shows how full it is, at the top right: red when it is low, in your accent with a bolt while the charger is in. `battery = false` under `[panel]` takes it away.
+
+The closed island stays only a clock. The battery shows beside the time for a moment, when there is a reason:
 
 | When | How |
 |---|---|
@@ -139,7 +141,7 @@ The battery shows beside the time for a moment, and only then:
 - The last level in `low` also shows over a fullscreen window. `low = []` turns the warnings off.
 - An island that starts while the battery is low says so.
 - Several batteries count as one, a big one for more than a small one. Those of mice and headsets do not count.
-- `battery = false` hides all of it. The function still answers.
+- `battery = false` under `[messages]` keeps all of that quiet. The function still answers.
 
 ## Music
 
@@ -149,10 +151,12 @@ While something plays, a small cover and four moving bars stand beside the time.
 |---|---|
 | hear another song | two fingers sideways over the island: to the left for the next one. One movement is one song, however long |
 | pause, or jump | the button and the bar on the panel |
-| bind a key | `island msg music toggle`, `next`, `previous`, `play`, `pause`, `jump 60`, or `jump +10` and `jump -10` |
+| go to the program that plays | click the cover or the song's name, or Ctrl+O. Its window comes forward, also from another workspace |
+| bind a key | `island msg music toggle`, `open`, `next`, `previous`, `play`, `pause`, `jump 60`, or `jump +10` and `jump -10` |
 | hear what plays, in a script | `island msg music` |
 
 - It works with every player that speaks MPRIS: browsers, Spotify, mpv with its plugin, and most others. With several, the one that plays goes first, then the one that started last.
+- With several windows, like a browser's, it goes to the one with the song in its title, else to the one used last. A player in a terminal leads to that terminal. Without any window the player is asked to show itself, or its program is started.
 - After a pause the cover stays `paused_seconds` longer. The player stays on the panel.
 - The bars listen to what the output plays, and only while you can see them. Nothing is kept or sent. `bars = false` stops the listening; they then stand still.
 - Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
@@ -166,6 +170,7 @@ While something plays, a small cover and four moving bars stand beside the time.
 | shut it | push up from above the programs, or tap elsewhere |
 | go through the programs | move the list. A flick lets it glide, a touch stops it |
 | start one | tap it. Slide away before lifting, and nothing starts |
+| go to the program that plays | tap the cover or the song's name |
 | set the volume, the brightness, or where the song is | hold the bar and move |
 | hear another song | sideways over the clock or the player |
 

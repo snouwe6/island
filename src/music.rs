@@ -10,6 +10,7 @@ use crate::cover::Covers;
 use crate::layout::{COVER, Touch};
 use crate::players::{Player, Players, Wish};
 use crate::view::in_pixels;
+use crate::{apps, umbriel, whose};
 
 /// Finger travel sideways for another song, and the pause that ends a movement.
 const SIDEWAYS: f64 = 60.0;
@@ -63,6 +64,8 @@ pub struct Music {
     pub held: Option<f64>,
     /// The button pressed last, which gives way for a moment.
     pub pressed: Option<Touch>,
+    /// The pointer is on the song's name or its cover.
+    pub pointed: bool,
     sideways: Sideways,
     /// Read the players again at this moment.
     look: f64,
@@ -95,6 +98,14 @@ impl Music {
         let part = self.held.unwrap_or(player.position(Instant::now()) / length);
         Some((part.clamp(0.0, 1.0), part.clamp(0.0, 1.0) * length))
     }
+}
+
+/// How to get to the program that plays.
+pub enum Way {
+    Window(String),
+    /// It has none we know of, but says it can show itself.
+    Raise,
+    Start(apps::App),
 }
 
 impl App {
@@ -280,6 +291,7 @@ impl App {
             ["pause"] => self.wish(Wish::Pause),
             ["next"] => self.skip(1),
             ["previous"] => self.skip(-1),
+            ["open"] => self.go_to_player()?,
             ["jump", to] => {
                 let seconds: f64 =
                     to.parse().ok().filter(|s: &f64| s.is_finite()).ok_or("jump takes seconds")?;
@@ -290,7 +302,9 @@ impl App {
                 let from = if to.starts_with(['+', '-']) { now } else { 0.0 };
                 self.jump((from + seconds).clamp(0.0, length.unwrap_or(f64::MAX)));
             }
-            _ => return Err("takes toggle, play, pause, next, previous, jump SECONDS or nothing".into()),
+            _ => {
+                return Err("takes toggle, play, pause, next, previous, jump SECONDS, open or nothing".into());
+            }
         }
         Ok("ok".into())
     }
@@ -303,6 +317,7 @@ impl App {
             Touch::Toggle => true,
             Touch::Next => p.can_next,
             Touch::Song(_) => p.can_seek && p.length.is_some(),
+            Touch::Program => self.way_to_player().is_some(),
         });
         can.then_some(touch)
     }
@@ -314,6 +329,12 @@ impl App {
             Touch::Previous => self.skip(-1),
             Touch::Toggle => self.wish(Wish::Toggle),
             Touch::Next => self.skip(1),
+            Touch::Program => {
+                if let Err(e) = self.go_to_player() {
+                    eprintln!("island: the player stays where it is: {e}");
+                }
+                return true;
+            }
             Touch::Song(part) => {
                 self.music.held = Some(part);
                 return true;
@@ -324,6 +345,43 @@ impl App {
         self.motion.press.hold(0.0);
         self.motion.press.kick(-7.0, self.feels.highlight, now);
         true
+    }
+
+    /// How to get to the program that plays. None: it has no window and no way to open one.
+    pub fn way_to_player(&self) -> Option<Way> {
+        let player = self.music.player.as_ref()?;
+        let program = &player.program;
+        if let Some(window) = whose::window(&self.umbriel.by_use(), &program.whose, &player.title) {
+            return Some(Way::Window(window.id.clone()));
+        }
+        if program.can_raise {
+            return Some(Way::Raise);
+        }
+        let app = self.picker.apps.iter().find(|a| !program.entry.is_empty() && a.id == program.entry)?;
+        Some(Way::Start(app.clone()))
+    }
+
+    /// To the program that plays: its window comes forward, also from another workspace, and the island
+    /// closes. Players are not asked first: on Wayland most of them cannot come forward by themselves.
+    fn go_to_player(&mut self) -> Result<(), String> {
+        if self.picker.apps.is_empty() {
+            self.picker.fill(apps::all(), &self.config.apps.hidden); // the panel was never open
+        }
+        match self.way_to_player().ok_or("the player has no window")? {
+            Way::Window(id) => umbriel::go_to(&id)?,
+            Way::Raise => self.wish(Wish::Raise),
+            Way::Start(app) => self.start(&app)?,
+        }
+        self.show(false, None);
+        Ok(())
+    }
+
+    /// The pointer is on this place of the panel: the song's name says where a click would lead.
+    pub fn point_at_player(&mut self, at: (f64, f64)) {
+        let pointed = self.player_at(at) == Some(Touch::Program);
+        if std::mem::replace(&mut self.music.pointed, pointed) != pointed {
+            self.draw();
+        }
     }
 
     /// The pointer moved. True while it holds the song's bar.

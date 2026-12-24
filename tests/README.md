@@ -16,9 +16,12 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `icons.py` | list and icons, tint, settings and wallpaper that change while it runs, mistakes in the settings |
 | `place.py` | following, visiting and staying at the top, and choosing it on the panel |
 | `battery.py` | the battery: charger in and out, low, nearly empty over fullscreen, from the start, as a card, switched off. It has a battery of its own |
+| `header.py` | the battery on the open panel: always there, its colours, switched off, a computer without one |
 | `start.py` | the start script tidies up however the island ends. It needs no screen: everything it calls is a stand-in |
 | `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
 | `music.py` | music: cover and bars, two players, late and wrong reports, swipes, the player on the panel, settings. The player (`player.py`), the sound and the cover are its own |
+| `goto.py` | from the song to its program: several windows, another workspace, in a terminal, no window at all |
+| `seat.py` | keyboards and pointers that come and go: every click and key counts once |
 | `finger.py` | a finger on the touchscreen: tap, pull and push, the list, bars, songs, taken away by the compositor |
 | `network.py` | Wi-Fi: rows, twins, joining, a wrong password, scanning only while somebody looks. python-dbusmock plays NetworkManager |
 | `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question. `devices.py` plays BlueZ |

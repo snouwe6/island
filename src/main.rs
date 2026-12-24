@@ -39,6 +39,7 @@ mod umbriel;
 mod view;
 mod watch;
 mod wayland;
+mod whose;
 
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;

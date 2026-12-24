@@ -56,7 +56,7 @@ Reserved and professional, poppy and minimal (the owner's words, 23 December).
 - From gpui-kit (Apache-2.0) only ideas are used, no code: small scroll movements add up, and a highlight keeps its shape and moves. The island stays on stable Rust.
 
 ## Volume, brightness, battery, music (approved 24 December)
-The clock stretches sideways into a slim bar and settles back; a card below the clock is a setting. The bar can be dragged. Battery only shows when it is plugged in, unplugged or low. Music shows a small cover and moving bars; the player is on the panel. Each part can be turned off.
+The clock stretches sideways into a slim bar and settles back; a card below the clock is a setting. The bar can be dragged. Battery shows outside only when it is plugged in, unplugged or low; inside the open panel it always has its place, top right (the owner: "on the outside i cant see it but inside its sitting right there"). Music shows a small cover and moving bars; the player is on the panel. Each part can be turned off.
 
 | Question | Chosen | Why not the others |
 |---|---|---|
@@ -69,6 +69,7 @@ The clock stretches sideways into a slim bar and settles back; a card below the 
 | When it is low | 20 and 5%, where UPower also draws the line | more levels: a setting |
 | Hearing the players | MPRIS with `rustbus`, on a thread | `playerctl`: a program to install, and one more process that stays behind. Asking every second: wakes the processor for nothing |
 | Which player | one that plays, then the one that started last | the one that spoke last: a browser tab that only announces something would take over |
+| Going to the program that plays | the window manager brings its window forward, found by process, then by name | asking the player to come forward (MPRIS `Raise`), as others do: on Wayland most have no right to. It is the second choice |
 | The bars | the real sound, through four filters, 2 to 3% of one core while seen | invented movement: cheaper, but it keeps dancing in the silence between songs |
 | A click on the island while the volume shows | is for the volume | opening the panel: the bar would be impossible to press |
 | Several at once | the newest replaces the one before | a queue: news about a volume nobody is touching any more |

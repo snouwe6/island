@@ -39,6 +39,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `cover.rs` | Fetches the cover and makes it small, on a thread |
 | `bars.rs` | Listens to the output and turns the sound into four numbers, only while they can be seen |
 | `page.rs` | The pages of the panel: which rows there are, what they do, and the field for a password |
+| `whose.rs` | Which window belongs to a program known only from the bus: by its process and its parents, else by name |
 | `radios.rs` | Network and Bluetooth: hearing both, and their functions |
 | `network.rs` | Talks with NetworkManager, on a thread: what is in range, joining, wrong passwords |
 | `bluetooth.rs` | Talks with BlueZ, on a thread: devices, pairing with a number to compare |
@@ -73,6 +74,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back. Music players are worse: they answer late and announce half a song. `Known::learn` in `players.rs` holds all the rules for that, each with a test.
 - **A cover's address is a stranger's.** Any web page can name one. `cover.rs` only fetches over https, only from the open internet and never from this computer or the home network, with limits on size and time.
 - **Saying no over D-Bus.** rustbus 0.19 cannot send errors: they arrive as a yes. `Bus::refuse` writes them itself. It also ignores `DBUS_SYSTEM_BUS_ADDRESS`; always connect with `bus::system`, or a test reaches the real radios.
+- **One of each device.** The compositor tells again what there is whenever a keyboard, mouse or touchscreen comes or goes. Taking the mouse each time made every click count twice.
 - **Memory.** Limits are in [design.md](design.md). The tests measure it.
 
 ## How to

@@ -20,10 +20,13 @@ use rustbus::wire::ObjectPath;
 use rustbus::{MessageBuilder, MessageType, RpcConn, standard_messages};
 
 use crate::bus::keep_to_ourselves;
+use crate::whose::{Whose, family};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+/// The program behind the player.
+const PROGRAM: &str = "org.mpris.MediaPlayer2";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// It only repeats another player, which would then be there twice.
 const REPEATER: &str = "playerctld";
@@ -66,6 +69,19 @@ pub struct Player {
     at: f64,
     read: Instant,
     rate: f64,
+    pub program: Program,
+}
+
+/// The program that plays, as it describes itself. Asked once, when it appears.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Program {
+    /// "Mozilla Firefox"
+    pub name: String,
+    /// The name of its desktop file.
+    pub entry: String,
+    /// It can come forward by itself.
+    pub can_raise: bool,
+    pub whose: Whose,
 }
 
 impl Player {
@@ -93,7 +109,7 @@ impl Player {
             Wish::Play => self.playing = true,
             Wish::Pause => self.playing = false,
             Wish::To(to) => self.jump(to),
-            Wish::Next | Wish::Previous => {}
+            Wish::Next | Wish::Previous | Wish::Raise => {}
         }
     }
 
@@ -133,6 +149,8 @@ pub enum Wish {
     Previous,
     /// To this many seconds from the start.
     To(f64),
+    /// Come forward.
+    Raise,
 }
 
 #[derive(Default)]
@@ -249,6 +267,9 @@ struct Known {
     untitled: Option<Instant>,
     /// The number of the question it has not answered yet, and when it was asked.
     asked: Option<(u32, Instant)>,
+    program: Program,
+    /// The numbers of the questions about the program: what it is, and its process.
+    asked_program: Option<[u32; 2]>,
 }
 
 impl Known {
@@ -333,7 +354,10 @@ impl Bus {
             }
             self.ask_those_due(now)?;
 
-            let chosen = choose(&self.all, &ignore).and_then(|name| self.all[&name].player.clone());
+            let chosen = choose(&self.all, &ignore).and_then(|name| {
+                let known = &self.all[&name];
+                known.player.clone().map(|player| Player { program: known.program.clone(), ..player })
+            });
             {
                 let mut shared = lock(shared);
                 if shared.now != chosen {
@@ -370,6 +394,19 @@ impl Bus {
         let due = |k: &Known| k.asked.is_none() && k.due.is_some_and(|at| at <= now);
         let names: Vec<String> = self.all.iter().filter(|(_, k)| due(k)).map(|(n, _)| n.clone()).collect();
         for name in names {
+            if self.all[&name].asked_program.is_none() {
+                let mut about = call(&name, PROPERTIES, "GetAll");
+                about.body.push_param(PROGRAM)?;
+                let mut process = MessageBuilder::new()
+                    .call("GetConnectionUnixProcessID")
+                    .with_interface("org.freedesktop.DBus")
+                    .on("/org/freedesktop/DBus")
+                    .at("org.freedesktop.DBus")
+                    .build();
+                process.body.push_param(name.as_str())?;
+                let numbers = [self.send(about)?, self.send(process)?];
+                self.all.entry(name.clone()).and_modify(|k| k.asked_program = Some(numbers));
+            }
             let mut question = call(&name, PROPERTIES, "GetAll");
             question.body.push_param(PLAYER)?;
             let number = self.send(question)?;
@@ -408,6 +445,16 @@ impl Bus {
             if let [Value::List(names)] = &body[..] {
                 names.iter().for_each(|name| self.add(name, ""));
             }
+        } else if let Some((name, known, [about, _])) = self
+            .all
+            .iter_mut()
+            .find_map(|(name, k)| k.asked_program.filter(|a| a.contains(&number)).map(|a| (name, k, a)))
+        {
+            match &body[..] {
+                [Value::Map(all)] if number == about => describe(&mut known.program, name, all),
+                [Value::Number(process)] => known.program.whose.processes = family(*process as i32),
+                _ => {}
+            }
         } else if let Some((name, known)) =
             self.all.iter_mut().find(|(_, k)| k.asked.is_some_and(|(asked, _)| asked == number))
         {
@@ -437,6 +484,11 @@ impl Bus {
         let Some(known) = self.all.get_mut(name) else { return Ok(()) };
         known.due = Some(Instant::now() + AFTER_A_WISH);
         let Some(player) = &mut known.player else { return Ok(()) };
+        if wish == Wish::Raise {
+            let mut message = call(name, PROGRAM, "Raise");
+            HeaderFlags::NoReplyExpected.set(&mut message.flags);
+            return self.send(message).map(|_| ());
+        }
         let was_at = player.position(Instant::now());
         player.expect(wish);
         if !matches!(wish, Wish::Next | Wish::Previous) {
@@ -450,6 +502,7 @@ impl Bus {
             Wish::Previous => "Previous",
             Wish::To(_) if player.id.is_some() => "SetPosition",
             Wish::To(_) => "Seek",
+            Wish::Raise => return Ok(()), // above
         };
         let mut message = call(name, PLAYER, method);
         HeaderFlags::NoReplyExpected.set(&mut message.flags);
@@ -558,7 +611,20 @@ fn player(name: &str, all: &HashMap<String, Value>) -> Player {
         at: number(all, "Position").unwrap_or(0.0) / 1e6,
         read: Instant::now(),
         rate: number(all, "Rate").filter(|rate| *rate > 0.0).unwrap_or(1.0),
+        program: Program::default(),
     }
+}
+
+/// What a program says about itself. Its process is known already, or comes later.
+fn describe(program: &mut Program, bus_name: &str, all: &HashMap<String, Value>) {
+    let text = |key: &str| match all.get(key) {
+        Some(Value::Text(t)) => t.trim().to_string(),
+        _ => String::new(),
+    };
+    program.name = text("Identity");
+    program.entry = text("DesktopEntry");
+    program.can_raise = all.get("CanRaise") == Some(&Value::Yes(true));
+    program.whose.names = vec![program.entry.clone(), program.name.clone(), short(bus_name).into()];
 }
 
 #[cfg(test)]

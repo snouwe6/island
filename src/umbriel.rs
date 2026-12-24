@@ -25,6 +25,10 @@ pub struct Window {
     pub fullscreen: bool,
     /// Minimised, in the dropdown, or on no workspace.
     pub aside: bool,
+    /// The program's name, the process it belongs to, and what is written on it.
+    pub program: String,
+    pub process: Option<i32>,
+    pub title: String,
 }
 /// Name, place and size of a screen, in points.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -55,6 +59,8 @@ pub struct Umbriel {
     /// The start of a line that has not arrived completely.
     rest: Vec<u8>,
     pub windows: Vec<Window>,
+    /// The windows by their number, the one used last first.
+    used: Vec<String>,
     /// The first list has come.
     known: bool,
     pub screens: Vec<Screen>,
@@ -111,6 +117,11 @@ pub fn tell(request: Value) -> Result<(), String> {
         Err(e) => Err(e.to_string()),
     }
 }
+/// Go to this window, wherever it is: another workspace, minimised, or in the dropdown.
+pub fn go_to(window: &str) -> Result<(), String> {
+    tell(json!({"cmd": "action", "action": "window-focus", "window": window}))
+}
+
 /// Start a program, as if Umbriel's own key did it.
 pub fn spawn(command: &str) -> Result<(), String> {
     tell(json!({"cmd": "action", "action": "spawn", "command": command}))
@@ -167,10 +178,35 @@ fn window(v: &Value) -> Option<Window> {
         visible: b("visible"),
         fullscreen: b("fullscreen") || b("maximized_to_edges"),
         aside: !s("scratchpad").is_empty() || s("workspace").is_empty() || b("minimized"),
+        program: s("app_id"),
+        process: v["pid"].as_i64().map(|id| id as i32),
+        title: s("title"),
     })
 }
 
 impl Window {
+    /// The same in everything but its title.
+    fn stands_like(&self, other: &Window) -> bool {
+        let Window {
+            title: _,
+            id,
+            x,
+            y,
+            w,
+            h,
+            output,
+            focused,
+            visible,
+            fullscreen,
+            aside,
+            program,
+            process,
+        } = self;
+        (id, x, y, w, h, output) == (&other.id, &other.x, &other.y, &other.w, &other.h, &other.output)
+            && (focused, visible, fullscreen, aside)
+                == (&other.focused, &other.visible, &other.fullscreen, &other.aside)
+            && (program, process) == (&other.program, &other.process)
+    }
     /// An ordinary window on this screen: it falls out of the island and comes home.
     pub fn can_fall_on(&self, screen: &str) -> bool {
         self.visible && !self.aside && !self.fullscreen && self.output == screen
@@ -245,9 +281,18 @@ impl Umbriel {
                     );
                 }
                 self.known = true;
-                if new != self.windows {
-                    self.windows = new;
+                // Songs and pages change titles all the time. That moves nothing.
+                let still = new.len() == self.windows.len()
+                    && new.iter().zip(&self.windows).all(|(new, old)| new.stands_like(old));
+                self.windows = new;
+                if !still {
                     news.push(News::Moved);
+                }
+                self.used.retain(|id| self.windows.iter().any(|w| w.id == *id));
+                let active = data.iter().find(|w| w["active"] == true).and_then(|w| w["id"].as_str());
+                if let Some(id) = active.filter(|id| self.used.first().is_none_or(|first| first != id)) {
+                    self.used.retain(|other| other != id);
+                    self.used.insert(0, id.into());
                 }
             }
             _ => {}
@@ -256,6 +301,13 @@ impl Umbriel {
     /// The window in use.
     pub fn focused(&self) -> Option<&Window> {
         self.windows.iter().find(|w| w.focused && w.visible && !w.aside)
+    }
+    /// All windows, the one used last first. Those not used since the start come at the end.
+    pub fn by_use(&self) -> Vec<&Window> {
+        let place = |w: &&Window| self.used.iter().position(|id| *id == w.id).unwrap_or(usize::MAX);
+        let mut all: Vec<&Window> = self.windows.iter().collect();
+        all.sort_by_key(place);
+        all
     }
 }
 
@@ -290,6 +342,29 @@ mod tests {
         n.clear();
         u.take(&list(&["b"]), &mut n);
         assert!(n.is_empty());
+    }
+    #[test]
+    fn another_title_moves_nothing() {
+        let (mut u, mut n) = (Umbriel::default(), vec![]);
+        let mut all = list(&["a", "b"]);
+        u.take(&all, &mut n);
+        n.clear();
+        all["data"][0]["title"] = json!("The next song");
+        u.take(&all, &mut n);
+        assert_eq!((n.len(), u.windows[0].title.as_str()), (0, "The next song"));
+    }
+    #[test]
+    fn the_window_used_last_comes_first() {
+        let (mut u, mut n) = (Umbriel::default(), vec![]);
+        for active in [2, 0, 1, 0] {
+            let mut all = list(&["a", "b", "c"]);
+            all["data"][active]["active"] = json!(true);
+            u.take(&all, &mut n);
+        }
+        let order = |u: &Umbriel| u.by_use().iter().map(|w| w.id.clone()).collect::<String>();
+        assert_eq!(order(&u), "abc");
+        u.take(&list(&["c", "b", "d"]), &mut n);
+        assert_eq!(order(&u), "bcd", "closed ones are forgotten, new ones come last");
     }
     #[test]
     fn odd_lines_are_ignored() {

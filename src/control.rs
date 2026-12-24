@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::app::App;
 use crate::config::Place;
 use crate::message::{Kind, Tone};
+use crate::music::Way;
 use crate::page::Page;
 
 pub const FUNCTIONS: &[(&str, &str)] = &[
@@ -28,7 +29,10 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("volume", "up, down, mute or a number; up and down take a number too; nothing says how loud it is"),
     ("brightness", "up, down or a number, like volume"),
     ("battery", "show how full it is, and whether the charger is in"),
-    ("music", "toggle, play, pause, next, previous, jump SECONDS (or +10, -10); nothing says what plays"),
+    (
+        "music",
+        "toggle, play, pause, next, previous, jump SECONDS (or +10, -10), open (its program); nothing says what plays",
+    ),
     ("page", "open the panel with: programs, wifi or bluetooth"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
@@ -181,6 +185,7 @@ impl App {
                 "artist": p.artist,
                 "position": p.position(std::time::Instant::now()),
                 "length": p.length,
+                "window": match self.way_to_player() { Some(Way::Window(id)) => Some(id), _ => None },
             })),
             "cover": self.music.covers.as_ref().is_some_and(|c| c.now.is_some()),
             "bars": self.music.is_listening().then_some(self.music.levels),

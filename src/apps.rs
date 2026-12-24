@@ -4,6 +4,8 @@ use std::{collections::HashSet, env, fs, path::PathBuf};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
     pub name: String,
+    /// The name of its desktop file, without the ending.
+    pub id: String,
     /// The command, without field codes.
     pub exec: String,
     /// Other words it can be found by.
@@ -72,7 +74,8 @@ pub fn all() -> Vec<App> {
             if !n.to_string_lossy().ends_with(".desktop") || !seen.insert(n) {
                 continue; // the first folder wins, even when it hides one
             }
-            if let Some(a) = fs::read_to_string(f.path()).ok().and_then(|t| read(&t)) {
+            if let Some(mut a) = fs::read_to_string(f.path()).ok().and_then(|t| read(&t)) {
+                a.id = f.path().file_stem().unwrap_or_default().to_string_lossy().into();
                 out.push(a);
             }
         }

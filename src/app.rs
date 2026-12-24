@@ -451,14 +451,18 @@ impl App {
             return self.act();
         }
         let Some(app) = self.picker.chosen_app() else { return };
-        let command = match app.terminal {
-            true => format!("{} {}", self.config.apps.in_terminal(std::env::var("TERMINAL").ok()), app.exec),
-            false => app.exec.clone(),
-        };
-        match umbriel::spawn(&command) {
+        match self.start(app) {
             Ok(()) => self.show(false, None),
             Err(e) => self.trouble = Some(format!("Umbriel would not open it: {e}")),
         }
+    }
+
+    /// Start a program, in a terminal if it needs one.
+    pub fn start(&self, app: &apps::App) -> Result<(), String> {
+        umbriel::spawn(&match app.terminal {
+            true => format!("{} {}", self.config.apps.in_terminal(std::env::var("TERMINAL").ok()), app.exec),
+            false => app.exec.clone(),
+        })
     }
 
     /// Show icons or a list, and remember it. The chosen program stays chosen.
@@ -527,6 +531,7 @@ impl App {
         if self.is_open() {
             self.input.close_soon_without_keyboard(now + self.config.behaviour.close_after);
         }
+        self.music.pointed = false;
         self.draw();
     }
 
@@ -541,6 +546,7 @@ impl App {
             self.choose(n as isize - self.picker.chosen as isize);
             self.draw();
         }
+        self.point_at_player(self.pointer());
         self.show_cursor();
     }
 
@@ -913,8 +919,10 @@ impl App {
                 levels: self.music.levels,
                 progress: self.music.progress(),
                 pressed: self.music.pressed,
+                pointed: self.music.pointed,
             }),
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
+            power: self.level(Kind::Battery).filter(|_| self.config.panel.battery),
         };
         let words = &mut self.words;
         if let Some(words) = words {

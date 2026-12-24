@@ -132,6 +132,8 @@ pub struct Panel {
     pub height: f64,
     pub corner: f64,
     pub pages: bool,
+    /// How full the battery is, top right.
+    pub battery: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -236,7 +238,7 @@ impl Default for Clock {
 
 impl Default for Panel {
     fn default() -> Self {
-        Panel { width: 520.0, height: 436.0, corner: 28.0, pages: true }
+        Panel { width: 520.0, height: 436.0, corner: 28.0, pages: true, battery: true }
     }
 }
 

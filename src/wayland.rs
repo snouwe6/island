@@ -46,6 +46,10 @@ pub struct Input {
     entered: u32,
     cursor: Option<Cursor>,
     cursors: Option<WpCursorShapeDeviceV1>,
+    /// One of each at most, however many are plugged in: with two, every click would count twice.
+    mouse: Option<wl_pointer::WlPointer>,
+    fingers: Option<wl_touch::WlTouch>,
+    keys: Option<wl_keyboard::WlKeyboard>,
     pub cursor_manager: Option<WpCursorShapeManagerV1>,
 
     keymap: Option<xkb::State>,
@@ -73,6 +77,9 @@ impl Default for Input {
             entered: 0,
             cursor: None,
             cursors: None,
+            mouse: None,
+            fingers: None,
+            keys: None,
             cursor_manager: None,
             keymap: None,
             repeat: (25, 400),
@@ -300,6 +307,7 @@ impl App {
             KEY_BackSpace => self.erase(ctrl),
             KEY_n if ctrl => self.turn_to(Page::Network),
             KEY_b if ctrl => self.turn_to(Page::Bluetooth),
+            KEY_o if ctrl => _ = self.call_music("open"),
             KEY_i | KEY_p | KEY_t if ctrl && self.page != Page::Programs => {}
             KEY_i if ctrl => self.set_view(!self.grid),
             KEY_p if ctrl => self.set_place(self.place.next()),
@@ -323,16 +331,40 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
         qh: &QueueHandle<Self>,
     ) {
         if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(has) } = event {
-            if has.contains(wl_seat::Capability::Pointer) {
-                let pointer = seat.get_pointer(qh, ());
-                app.input.cursors =
-                    app.input.cursor_manager.as_ref().map(|m| m.get_pointer(&pointer, qh, ()));
+            // Told again whenever a device comes or goes, with all there is now.
+            let can_release = wayland_client::Proxy::version(seat) >= 3;
+            match (has.contains(wl_seat::Capability::Pointer), &app.input.mouse) {
+                (true, None) => {
+                    let mouse = seat.get_pointer(qh, ());
+                    app.input.cursors =
+                        app.input.cursor_manager.as_ref().map(|m| m.get_pointer(&mouse, qh, ()));
+                    app.input.mouse = Some(mouse);
+                }
+                (false, Some(_)) => {
+                    app.input.cursors.take().iter().for_each(|c| c.destroy());
+                    app.input.mouse.take().iter().filter(|_| can_release).for_each(|m| m.release());
+                    if std::mem::take(&mut app.input.over) {
+                        app.forget_held();
+                        app.pointer_leaves();
+                    }
+                }
+                _ => {}
             }
-            if has.contains(wl_seat::Capability::Touch) {
-                seat.get_touch(qh, ());
+            match (has.contains(wl_seat::Capability::Touch), &app.input.fingers) {
+                (true, None) => app.input.fingers = Some(seat.get_touch(qh, ())),
+                (false, Some(_)) => {
+                    app.input.fingers.take().iter().filter(|_| can_release).for_each(|f| f.release());
+                    app.finger_cancelled();
+                }
+                _ => {}
             }
-            if has.contains(wl_seat::Capability::Keyboard) {
-                seat.get_keyboard(qh, ());
+            match (has.contains(wl_seat::Capability::Keyboard), &app.input.keys) {
+                (true, None) => app.input.keys = Some(seat.get_keyboard(qh, ())),
+                (false, Some(_)) => {
+                    app.input.keys.take().iter().filter(|_| can_release).for_each(|k| k.release());
+                    (app.input.focused, app.input.held) = (false, None);
+                }
+                _ => {}
             }
         }
     }

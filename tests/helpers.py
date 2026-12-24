@@ -103,9 +103,10 @@ def start_system_bus():
 class StandIn:
     """A music player that plays nothing: `player.py`. It writes down what it is told."""
 
-    def __init__(self, name):
+    def __init__(self, name, **about):
+        """`about` is the program behind it: `identity`, `entry` (its desktop file) and `raise`."""
         self.process = subprocess.Popen(
-            [sys.executable, os.path.join(os.path.dirname(__file__), "player.py"), name],
+            [sys.executable, os.path.join(os.path.dirname(__file__), "player.py"), name, json.dumps(about)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         atexit.register(self.process.kill)
         os.set_blocking(self.process.stdout.fileno(), False)
@@ -181,13 +182,14 @@ def memory(process):
 
 def own_memory(process):
     """MB that belong to it alone, for growth. Without the pieces of screen it draws on: those count for one
-    or for both, depending on whether the compositor has them open at that moment."""
+    or for both, depending on whether the compositor has them open at that moment. And only what it has
+    written: the program's own code counts as shared while another test runs it, and as private after."""
     total, counts = 0, True
     for line in open(f"/proc/{process.pid}/smaps"):
         words = line.split()
         if not words[0].endswith(":"):
             counts = "memfd:" not in line  # the next mapping begins
-        elif counts and words[0].startswith("Private_") and words[0] != "Private_Hugetlb:":
+        elif counts and words[0] in ("Private_Dirty:", "Swap:"):
             total += int(words[1])
     return round(total / 1024, 1)
 

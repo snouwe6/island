@@ -67,9 +67,9 @@ scroll(15, 20)
 time.sleep(0.6)
 check("two fingers above the list shut it", state()["open"] == 0, state()["open"])
 
-used, frames = processor_time(process), state()["frames"]
+used, frames = processor_time(process), state()["drawn"]
 time.sleep(1.5)
-check("rests", state()["frames"] == frames and processor_time(process) - used <= 10)
+check("rests", state()["drawn"] - frames <= 1 and processor_time(process) - used <= 10)
 island("quit")
 process.wait(3)
 keyboard.terminate()

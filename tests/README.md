@@ -7,7 +7,7 @@ nix-shell --run 'cargo test'     # only the ones without a screen, a second
 
 The logic has unit tests, at the end of each file in `src/`.
 
-The rest is tested like a person would use it: `tests/run` starts a hidden Umbriel with a screen that exists only in memory, and the tests type, point, swipe and look at the result. They never touch your screen, your settings or your running island. You need Umbriel and Alacritty installed.
+The rest is tested like a person would use it: `tests/run` starts a hidden Umbriel with a screen that exists only in memory, and the tests type, point, swipe and look at the result. They never touch your screen, your settings or your running island. You need Umbriel installed; `nix-shell` brings the rest.
 
 | Test | What it covers |
 |---|---|
@@ -18,6 +18,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `battery.py` | the battery: charger in and out, low, nearly empty over fullscreen, from the start, as a card, switched off. It has a battery of its own |
 | `start.py` | the start script tidies up however the island ends. It needs no screen: everything it calls is a stand-in |
 | `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
+| `music.py` | music: cover and bars, two players, late and wrong reports, swipes, the player on the panel, settings. The player (`player.py`), the sound and the cover are its own |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:
@@ -38,3 +39,5 @@ To add a check, put a line `check("what should be true", result)` in one of them
 ## By hand
 
 The kernel announces chargers, and no test can pretend to be the kernel. After a change to `battery.rs`: run the island, pull the charger out, and put it back. Both should show within a second.
+
+Every real player has its own habits. After a change to `players.rs`: play something in a browser and in one other player, and try next, pause and a jump.

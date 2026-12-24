@@ -36,6 +36,8 @@ struct Picture {
     at: usize,
     /// The screen is still showing it.
     busy: bool,
+    /// Which drawing is on it, see `Sheet::drawing`.
+    drawing: u32,
 }
 pub struct Sheet {
     pub surface: WlSurface,
@@ -59,6 +61,8 @@ pub struct Sheet {
     pub ready: bool,
     /// Wanted to draw while both pictures were in use.
     starved: bool,
+    /// Counts whole drawings. A picture with an older one cannot be used for a small change.
+    pub drawing: u32,
     /// Counts sizes, so news about pictures of an old size is ignored.
     turn: u32,
 }
@@ -89,6 +93,7 @@ impl Sheet {
             waiting: false,
             ready: false,
             starved: false,
+            drawing: 0,
             turn: 0,
         }
     }
@@ -154,6 +159,7 @@ impl Sheet {
                     ),
                     at: i * one,
                     busy: false,
+                    drawing: 0,
                 });
             }
             pool.destroy();
@@ -211,6 +217,25 @@ impl Sheet {
         }
         self.surface.attach(Some(&p.buffer), 0, 0);
         self.surface.damage_buffer(0, 0, self.pixels.0 as i32, self.pixels.1 as i32);
+        self.surface.commit();
+        (p.busy, p.drawing) = (true, self.drawing);
+        true
+    }
+    /// Draw again only inside this box, in points: `f` has to paint all of it. False when the free picture
+    /// does not show the newest drawing yet; then everything has to be drawn.
+    pub fn show_part(&mut self, (x, y, w, h): (f64, f64, f64, f64), f: impl FnOnce(&mut Canvas)) -> bool {
+        let drawing = self.drawing;
+        let free = self.pictures.iter_mut().find(|p| !p.busy && p.drawing == drawing);
+        let Some(p) = free.filter(|_| drawing > 0) else { return false };
+        // SAFETY: as in `show`.
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(self.map.add(p.at), (self.pixels.0 * self.pixels.1 * 4) as usize)
+        };
+        f(&mut Canvas { bytes, w: self.pixels.0, h: self.pixels.1, scale: self.scale });
+        let (left, top) = ((x * self.scale).floor(), (y * self.scale).floor());
+        let (right, bottom) = (((x + w) * self.scale).ceil(), ((y + h) * self.scale).ceil());
+        self.surface.attach(Some(&p.buffer), 0, 0);
+        self.surface.damage_buffer(left as i32, top as i32, (right - left) as i32, (bottom - top) as i32);
         self.surface.commit();
         p.busy = true;
         true

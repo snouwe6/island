@@ -1,6 +1,6 @@
 //! Everything on the island that moves. One spring each, so all of it can change course halfway.
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, Shown};
 use crate::layout::Layout;
 use crate::spring::{Feel, Spring};
 
@@ -49,6 +49,12 @@ pub struct Motion {
     pub beside: Spring,
     /// How full its bar is.
     pub level: Spring,
+    /// 0 is only the clock, 1 has room for a cover and bars beside it.
+    pub music: Spring,
+    /// The cover's size: a new one springs to 1.
+    pub cover: Spring,
+    /// The pressed button of the player gives way.
+    pub press: Spring,
 }
 
 impl Motion {
@@ -68,11 +74,14 @@ impl Motion {
             message: Spring::new(0.0, 0.002),
             beside: Spring::new(0.0, 0.002),
             level: Spring::new(0.0, 0.001),
+            music: Spring::new(0.0, 0.002),
+            cover: Spring::new(1.0, 0.004),
+            press: Spring::new(0.0, 0.004),
         }
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 13] {
+    fn all(&self) -> [&Spring; 16] {
         [
             &self.open,
             &self.x,
@@ -87,11 +96,14 @@ impl Motion {
             &self.message,
             &self.beside,
             &self.level,
+            &self.music,
+            &self.cover,
+            &self.press,
         ]
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 13] = [
+        let all: [&mut Spring; 16] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -105,6 +117,9 @@ impl Motion {
             &mut self.message,
             &mut self.beside,
             &mut self.level,
+            &mut self.music,
+            &mut self.cover,
+            &mut self.press,
         ];
         all.into_iter().for_each(|s| s.tick(now));
     }
@@ -127,4 +142,13 @@ impl Motion {
         self.row.kick(direction * 6.0, feel, now);
         self.pop.kick(40.0, feel, now);
     }
+}
+
+/// How much room music has beside the time, 0 to 1. A bar in the clock's place takes it back.
+pub fn music_room(m: &Motion, style: Shown) -> f64 {
+    let taken = match style {
+        Shown::Stretch => m.message.value.clamp(0.0, 1.0) * (1.0 - m.beside.value.clamp(0.0, 1.0)),
+        Shown::Card => 0.0,
+    };
+    m.music.value.max(0.0) * (1.0 - taken)
 }

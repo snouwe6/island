@@ -7,9 +7,6 @@ use std::fs;
 use std::os::fd::RawFd;
 use std::path::Path;
 
-use crate::config::{self, Config};
-use crate::theme;
-
 pub struct Watch {
     fd: RawFd,
     config: i32,
@@ -22,18 +19,29 @@ pub struct Changed {
 }
 
 impl Watch {
-    pub fn new(config: &Config) -> Watch {
+    pub fn new(config: &Path, palette: &Path) -> Watch {
         // SAFETY: plain call; a negative answer means that nothing is watched, and poll skips it.
         let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
-        let add = |file: &Path| {
-            let folder = file.parent().and_then(|f| CString::new(f.to_str()?).ok());
-            let events = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_DELETE;
-            // SAFETY: `folder` is a C string that lives through the call.
-            folder.map_or(-1, |f| unsafe { libc::inotify_add_watch(fd, f.as_ptr(), events) })
-        };
-        let file = config::file();
-        let _ = file.parent().map(fs::create_dir_all); // so that a first settings file is noticed too
-        Watch { fd, config: add(&file), palette: add(Path::new(&theme::palette_file(&config.colours))) }
+        let _ = config.parent().map(fs::create_dir_all); // so that a first settings file is noticed too
+        let mut watch = Watch { fd, config: -1, palette: -1 };
+        watch.config = watch.add(config);
+        watch.palette = watch.add(palette);
+        watch
+    }
+
+    fn add(&self, file: &Path) -> i32 {
+        let folder = file.parent().and_then(|f| CString::new(f.to_str()?).ok());
+        let events = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_DELETE;
+        // SAFETY: `folder` is a C string that lives through the call.
+        folder.map_or(-1, |f| unsafe { libc::inotify_add_watch(self.fd, f.as_ptr(), events) })
+    }
+
+    /// The settings may name another palette now. This adds to the same watch and never starts a new
+    /// one: a change made while the settings were being read would be lost with the old.
+    /// True if it is another folder, whose colours have to be read.
+    pub fn follow(&mut self, palette: &Path) -> bool {
+        let new = self.add(palette);
+        std::mem::replace(&mut self.palette, new) != new
     }
 
     pub fn fd(&self) -> RawFd {
@@ -65,5 +73,35 @@ impl Drop for Watch {
     fn drop(&mut self) {
         // SAFETY: the fd is ours and nobody else closes it.
         unsafe { libc::close(self.fd) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Editors write a new file and put it in the old one's place. That is two changes, and the second
+    /// can come while the island still reads the first.
+    #[test]
+    fn a_change_during_the_reading_is_not_lost() {
+        let box_ = std::env::temp_dir().join(format!("island-watch-{}", std::process::id()));
+        let (settings, new) = (box_.join("a/config.toml"), box_.join("a/config.toml.new"));
+        let (palette, other) = (box_.join("b/colours.json"), box_.join("c/colours.json"));
+        for folder in ["a", "b", "c"] {
+            fs::create_dir_all(box_.join(folder)).unwrap();
+        }
+        let mut watch = Watch::new(&settings, &palette);
+        fs::write(&new, "one").unwrap();
+        assert!(watch.read().config);
+        // The settings are read here, and meanwhile:
+        fs::rename(&new, &settings).unwrap();
+        assert!(!watch.follow(&palette));
+        assert!(watch.read().config, "lost");
+
+        assert!(watch.follow(&other));
+        fs::write(&other, "{}").unwrap();
+        let changed = watch.read();
+        assert!(changed.palette && !changed.config);
+        fs::remove_dir_all(&box_).unwrap();
     }
 }

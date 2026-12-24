@@ -13,9 +13,10 @@ use crate::brightness::Brightness;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
-use crate::layout::{Layout, Switch};
+use crate::layout::{Layout, MUSIC, Switch};
 use crate::message::{Kind, Messages};
-use crate::motion::{Feels, Motion};
+use crate::motion::{Feels, Motion, music_room};
+use crate::music::Music;
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
@@ -26,7 +27,7 @@ use crate::spring::rubber;
 use crate::text::{Figures, Words};
 use crate::theme::Theme;
 use crate::umbriel::{self, News, Screen, Umbriel};
-use crate::view::{self, Shape, View};
+use crate::view::{self, Shape, Song, View};
 use crate::wayland::Input;
 use crate::{apps, font};
 
@@ -62,10 +63,15 @@ struct Push {
 /// For `island msg state`.
 #[derive(Default)]
 pub struct Frames {
+    /// Every picture and part of one that was drawn.
+    pub drawn: u32,
+    /// Those that were part of a movement.
     pub shown: u32,
     pub late: u32,
     /// The screen's time of the last one while something moves.
     pub last: Option<u32>,
+    /// The minute on the last one, see `clock::minute`.
+    pub minute: i64,
 }
 
 pub struct App {
@@ -103,6 +109,9 @@ pub struct App {
     pub warned: Option<u8>,
     /// The bar the pointer holds.
     pub dragged: Option<Kind>,
+
+    /// What plays, and showing it. `music.rs` has what it does.
+    pub music: Music,
 
     // Where it is.
     pub place: Place,
@@ -169,6 +178,7 @@ impl App {
             power: None,
             warned: None,
             dragged: None,
+            music: Music::default(),
             place: Place::Follow,
             visit: None,
             hidden: false,
@@ -198,6 +208,7 @@ impl App {
         };
         app.light = app.brightness.as_ref().and_then(|b| b.read());
         app.apply_choices();
+        app.set_up_music();
         app
     }
 
@@ -246,7 +257,9 @@ impl App {
             return self.draw();
         }
         let old = std::mem::replace(&mut self.config, config);
+        let player = self.layout.player.is_some() && self.config.music.panel;
         self.layout = Layout::new(&self.config);
+        self.layout.show_player(player);
         self.feels = Feels::new(&self.config.motion);
         self.main.resize(self.layout.sheet.0, self.layout.sheet.1);
         self.margins = (i32::MIN, 0);
@@ -268,6 +281,9 @@ impl App {
         let now = self.now();
         self.motion.width.go(self.layout.clock.0, self.feels.close, now);
         self.apply_choices();
+        if old.music != self.config.music {
+            self.set_up_music();
+        }
         self.reload_theme();
         self.move_to_seat();
         self.fetch_icons();
@@ -291,6 +307,12 @@ impl App {
         }
         if open && !self.is_open() {
             self.prepare();
+            self.arrange_player();
+            // A window low on the screen: the panel goes up until it fits.
+            let lowest = (self.screen.height - self.layout.panel.1 - 8.0).max(8.0);
+            if self.motion.y.target > lowest {
+                self.motion.y.go(lowest, self.feels.open, now);
+            }
         }
         let (target, feel) = if open { (1.0, self.feels.open) } else { (0.0, self.feels.close) };
         self.motion.open.go(target, feel, now);
@@ -425,7 +447,7 @@ impl App {
     // ── Pointer ──────────────────────────────────────────────────────────────────────────────────
 
     /// The pointer's place on the open panel.
-    fn pointer(&self) -> (f64, f64) {
+    pub fn pointer(&self) -> (f64, f64) {
         let (x, y) = self.input.pointer;
         let left = panel_left(self.motion.x.value, self.layout.panel.0, self.screen.width);
         (x + self.margins.0 as f64 - left, y + self.margins.1 as f64 - self.motion.y.value)
@@ -443,6 +465,7 @@ impl App {
     pub fn pointer_enters(&mut self) {
         let now = self.now();
         self.motion.width.go(self.layout.hovered, self.feels.open, now);
+        self.input.stay_open();
         self.keep_message();
         // A panel that grows under a resting pointer must not choose something by itself.
         if self.motion.open.value > 0.9 {
@@ -463,7 +486,7 @@ impl App {
 
     /// The program under the pointer becomes the chosen one.
     pub fn pointer_moves(&mut self) {
-        if self.drag_level() {
+        if self.drag_level() || self.drag_song(self.pointer()) {
             return;
         }
         if let Some(n) = self.pointed_app()
@@ -479,7 +502,10 @@ impl App {
     fn show_cursor(&mut self) {
         use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape as Cursor;
         let at = self.pointer();
-        let cursor = if !self.is_open() || self.pointed_app().is_some() || self.layout.switch_at(at).is_some()
+        let cursor = if !self.is_open()
+            || self.pointed_app().is_some()
+            || self.layout.switch_at(at).is_some()
+            || self.player_at(at).is_some()
         {
             Cursor::Pointer
         } else if self.layout.is_field(at) {
@@ -493,6 +519,9 @@ impl App {
     pub fn click(&mut self) {
         if self.press_level() {
             return;
+        }
+        if self.press_player(self.pointer()) {
+            return self.draw();
         }
         if !self.is_open() {
             self.show(true, None);
@@ -513,9 +542,18 @@ impl App {
         self.draw();
     }
 
+    /// The button is up again.
+    pub fn release(&mut self) {
+        self.dragged = None;
+        self.release_song();
+    }
+
     /// Two fingers. Over the programs they move the choice, above them they push the panel shut.
     pub fn scroll(&mut self, by: f64) {
         let (now, open) = (self.now(), self.motion.open.value);
+        if !self.is_upright(by) {
+            return;
+        }
         if self.push.is_none() {
             if !self.is_open() {
                 if self.config.messages.scroll && self.swipe.is_none() {
@@ -561,6 +599,7 @@ impl App {
                 if self.picker.apps.is_empty() {
                     self.prepare();
                 }
+                self.arrange_player();
                 self.follow(open);
             }
             Some(Verdict::NotOurs) => self.swipe = None,
@@ -741,6 +780,28 @@ impl App {
 
     /// Show how it is now. While something moves, the screen asks for the next picture by itself.
     pub fn draw(&mut self) {
+        self.main.drawing += 1;
+        self.draw_all();
+    }
+
+    /// Only the music's bars changed.
+    pub fn draw_bars(&mut self) {
+        // While something moves they are drawn along with it.
+        if self.main.waiting || self.motion.is_moving() || self.is_hidden() || !self.main.ready {
+            return;
+        }
+        let area = view::bars_area(&self.layout, &self.motion, self.shape);
+        let Some(area) = area else { return };
+        let (theme, levels) = (&self.theme, self.music.levels);
+        let drawn = self.main.show_part(area, |c| view::bars(c, theme, area, levels, 1.0));
+        if drawn {
+            self.frames.drawn += 1;
+        } else {
+            self.draw_all();
+        }
+    }
+
+    fn draw_all(&mut self) {
         if !self.main.ready || self.main.waiting || !self.placed {
             return;
         }
@@ -767,6 +828,13 @@ impl App {
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),
+            music: self.music.player.as_ref().map(|player| Song {
+                player,
+                cover: self.music.covers.as_ref().and_then(|c| c.now.as_ref()),
+                levels: self.music.levels,
+                progress: self.music.progress(),
+                pressed: self.music.pressed,
+            }),
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
         };
         let words = &mut self.words;
@@ -778,6 +846,10 @@ impl App {
                 view::draw(c, words.as_mut(), &view, shape);
             }
         });
+        if shown {
+            self.frames.drawn += 1;
+            self.frames.minute = clock::minute();
+        }
         if shown && !moving {
             self.frames.last = None;
         }
@@ -798,7 +870,8 @@ impl App {
         // Moving fast sideways makes it longer and flatter.
         let hurry = (m.x.speed.abs() * 0.022).min(46.0);
         let message = m.message.value.max(0.0);
-        let width = mix(m.width.value, self.layout.message_width(m.beside.value), message);
+        let width = mix(m.width.value, self.layout.message_width(m.beside.value), message)
+            + 2.0 * MUSIC * music_room(m, self.layout.style);
         let height = mix(self.layout.clock.1, self.layout.message.1, message);
         let clock = (width + hurry + swell * 1.6, height - hurry * 0.16 + swell);
         let width = mix(clock.0, self.layout.panel.0, open).max(24.0);
@@ -863,6 +936,7 @@ impl App {
             self.end_message();
         }
         next = next.min(self.messages.next());
+        next = next.min(self.music_alarm(now));
 
         if let Some(push) = &self.push {
             if now >= push.until {

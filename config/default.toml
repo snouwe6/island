@@ -59,6 +59,15 @@ seconds = 1.6            # how long it stays
 step = 5                 # percent for one press of a key
 scroll = true            # two fingers, or the wheel, over the clock change the volume
 
+[music]
+closed = true            # a small cover and moving bars beside the time while music plays
+bars = true              # they move with the sound, which is listened to but never kept; false: they stand still
+panel = true             # the player on the open panel
+paused_seconds = 5       # how long the cover stays beside the time after a pause
+download_covers = true   # fetch covers from the internet (needs curl); false: only covers on this computer
+swipe = true             # two fingers sideways over the island: the next song, or the one before
+ignore = []              # players to leave out, for example ["firefox"]; `island msg state` names the one shown
+
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
                          # or "last": the one you chose last in the panel

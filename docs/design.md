@@ -67,6 +67,10 @@ The clock stretches sideways into a slim bar and settles back; a card below the 
 | Reading the battery | a thread | in the loop: reading the level took 22 to 29 ms on the owner's laptop, and a picture has 17 |
 | Is it plugged in? | the charger says so | the battery: it notices seconds later, and one held at a limit wavers, which made another shell announce the charger again and again |
 | When it is low | 20 and 5%, where UPower also draws the line | more levels: a setting |
+| Hearing the players | MPRIS with `rustbus`, on a thread | `playerctl`: a program to install, and one more process that stays behind. Asking every second: wakes the processor for nothing |
+| Which player | one that plays, then the one that started last | the one that spoke last: a browser tab that only announces something would take over |
+| The bars | the real sound, through four filters, 2 to 3% of one core while seen | invented movement: cheaper, but it keeps dancing in the silence between songs |
+| A click on the island while the volume shows | is for the volume | opening the panel: the bar would be impossible to press |
 | Several at once | the newest replaces the one before | a queue: news about a volume nobody is touching any more |
 
 ## Every function has a name

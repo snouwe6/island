@@ -5,6 +5,7 @@
 //!                            23 December
 //!   [ Search                            ]    FIELD
 //!   program   program   program   program    places: a list or a grid
+//!   cover   song   ◀ ▶ ▶                    player, while there is music
 //!   Esc to go back   Place   Tint   Icons    footer
 //! ```
 
@@ -42,6 +43,61 @@ const BESIDE_TIME: f64 = 180.0;
 const BESIDE_DATE: f64 = 104.0;
 /// A bar shorter than this is of no use.
 const SHORTEST: f64 = 60.0;
+
+/// Sides of the cover: beside the clock, and on the panel.
+pub const COVER: [f64; 2] = [20.0, 56.0];
+/// How much wider the closed island gets on each side for the cover and for the bars.
+pub const MUSIC: f64 = 26.0;
+/// How much higher the panel gets for the player, and the player's own height.
+const PLAYER: f64 = 84.0;
+pub const PLAYER_HEIGHT: f64 = 76.0;
+/// Between the player's edge and its cover, all round.
+const COVER_GAP: f64 = 10.0;
+/// Width of one of the player's three buttons.
+const BUTTON: f64 = 38.0;
+/// Room for the minutes at both ends of the song's bar.
+const MINUTES: f64 = 42.0;
+
+/// Where the player is on the panel, in points from the panel's top left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Player {
+    pub top: f64,
+    /// The song's name begins and ends here. So do the minutes on both sides of the bar.
+    pub text: (f64, f64),
+    /// The song's bar begins and ends here. None: no room.
+    pub song: Option<(f64, f64)>,
+    /// Middle of the button "previous". The others are `BUTTON` further each.
+    first: f64,
+}
+
+/// What can be touched on the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    Previous,
+    Toggle,
+    Next,
+    /// The song's bar, at this part of it.
+    Song(f64),
+}
+
+impl Player {
+    /// Middle of the song's bar.
+    pub fn bar(self) -> f64 {
+        self.top + 58.0
+    }
+    /// Left edge and top of the cover.
+    pub fn cover(self) -> (f64, f64) {
+        (GAP + COVER_GAP, self.top + COVER_GAP)
+    }
+    /// Middle of each button, with what it does.
+    pub fn buttons(self) -> [(Touch, f64); 3] {
+        [
+            (Touch::Previous, self.first),
+            (Touch::Toggle, self.first + BUTTON),
+            (Touch::Next, self.first + 2.0 * BUTTON),
+        ]
+    }
+}
 
 /// The bar of a message, in points from the island's top left corner. `middle` is its height's middle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,6 +164,8 @@ pub struct Layout {
     /// Its width when the message is beside the time.
     beside: f64,
     pub style: Shown,
+    /// None: no music, or it is not wanted there.
+    pub player: Option<Player>,
     list: Places,
     grid: Places,
 }
@@ -130,7 +188,8 @@ impl Layout {
             top: config.clock.top,
             panel: (width, height),
             corner: config.panel.corner,
-            sheet: (width + ROOM.0, height + ROOM.1),
+            sheet: (width + ROOM.0, height + ROOM.1 + if config.music.panel { PLAYER } else { 0.0 }),
+            player: None,
             message: match config.messages.style {
                 Shown::Stretch => (STRETCHED.max(clock.0), clock.1),
                 Shown::Card => (CARD.0.max(clock.0), clock.1 + CARD.1),
@@ -143,6 +202,48 @@ impl Layout {
             list: places(1, 40.0, 20.0),
             grid: places(config.apps.columns, 80.0, 40.0),
         }
+    }
+
+    /// Make room on the panel for the player, or take it back. It goes below the programs, so
+    /// everything else stays where it was.
+    pub fn show_player(&mut self, yes: bool) {
+        if yes == self.player.is_some() {
+            return;
+        }
+        self.panel.1 += if yes { PLAYER } else { -PLAYER };
+        self.player = yes.then(|| {
+            let left = GAP + 2.0 * COVER_GAP + COVER[1];
+            let right = self.panel.0 - GAP - 8.0 - 3.0 * BUTTON;
+            let song = (left + MINUTES, right - MINUTES);
+            Player {
+                top: self.panel.1 - FOOTER - PLAYER + 4.0,
+                text: (left, right - 6.0),
+                song: (song.1 - song.0 >= SHORTEST).then_some((song.0, song.1 - 6.0)),
+                first: right + BUTTON / 2.0,
+            }
+        });
+    }
+
+    pub fn is_player(&self, (x, y): (f64, f64)) -> bool {
+        let inside = (GAP..self.panel.0 - GAP).contains(&x);
+        self.player.is_some_and(|p| inside && (p.top..p.top + PLAYER_HEIGHT).contains(&y))
+    }
+
+    /// The part of the song at this distance from the panel's left edge.
+    pub fn along_song(&self, x: f64) -> f64 {
+        let song = self.player.and_then(|p| p.song);
+        song.map_or(0.0, |(from, to)| ((x - from) / (to - from)).clamp(0.0, 1.0))
+    }
+
+    /// What of the player is at this point.
+    pub fn touch(&self, (x, y): (f64, f64)) -> Option<Touch> {
+        let player = self.player.filter(|_| self.is_player((x, y)))?;
+        if let Some((touch, _)) = player.buttons().into_iter().find(|b| (x - b.1).abs() <= BUTTON / 2.0) {
+            return Some(touch);
+        }
+        let (from, to) = player.song?;
+        let near = (y - player.bar()).abs() <= 11.0 && (from - 6.0..=to + 6.0).contains(&x);
+        near.then(|| Touch::Song(self.along_song(x)))
     }
 
     pub fn places(&self, icons: bool) -> Places {
@@ -304,6 +405,37 @@ mod tests {
         assert!(matches!(l.spot((120.0, 50.0), 240.0, false), Some(Spot::Bar(_))));
         config.panel.width = 320.0;
         assert_eq!(Layout::new(&config).bar(320.0, true), None);
+    }
+
+    #[test]
+    fn the_player_goes_below_and_moves_nothing() {
+        let before = Layout::new(&Config::default());
+        let mut l = before.clone();
+        l.show_player(true);
+        l.show_player(true);
+        assert_eq!(
+            (l.panel.1, l.sheet, l.places(true)),
+            (before.panel.1 + 84.0, before.sheet, before.places(true))
+        );
+        let p = l.player.unwrap();
+        let lowest = before.places(false).corner(0.0, 6.0).1;
+        assert!(p.top >= lowest && p.top + PLAYER_HEIGHT < l.footer(), "{} {}", p.top, l.footer());
+        for (touch, x) in p.buttons() {
+            assert_eq!(l.touch((x, p.top + 38.0)), Some(touch));
+        }
+        let (from, to) = p.song.unwrap();
+        assert_eq!(l.touch(((from + to) / 2.0, p.bar())), Some(Touch::Song(0.5)));
+        assert_eq!((l.touch((60.0, p.top + 20.0)), l.touch((from + 9.0, p.top + 10.0))), (None, None));
+        assert!(l.switch_at((480.0, l.footer() + 6.0)).is_some());
+        l.show_player(false);
+        assert_eq!((l.panel, l.touch((400.0, p.top + 38.0))), (before.panel, None));
+        // The narrowest panel has no room for the song's bar.
+        let mut config = Config::default();
+        config.panel.width = 320.0;
+        let mut l = Layout::new(&config);
+        l.show_player(true);
+        let p = l.player.unwrap();
+        assert!(p.song.is_none() && p.text.0 < p.text.1);
     }
 
     #[test]

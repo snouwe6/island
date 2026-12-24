@@ -96,7 +96,9 @@ mod tests {
     #[test]
     fn a_flick_opens_it_early() {
         let mut p = Pull::swipe(0.0, 300.0);
-        (0..6).for_each(|i| drop(p.add(i as f64 * 0.008, 0.0, 15.0, 0.0)));
+        for i in 0..6 {
+            p.add(i as f64 * 0.008, 0.0, 15.0, 0.0);
+        }
         assert!(p.end(0.045, 0.3, false).unwrap().0);
         assert!(!p.end(0.045, 0.3, true).unwrap().0, "a cancelled one goes back");
     }

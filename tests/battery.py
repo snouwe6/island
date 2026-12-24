@@ -149,9 +149,13 @@ check("no levels, no warnings", message() is None, message())
 SETTINGS.unlink()
 becomes(80, True)
 settle()
-used, frames = processor_time(process), state()["frames"]
+used, frames = processor_time(process), state()["drawn"]
 time.sleep(3)
-check("nothing happens at rest", processor_time(process) - used <= 10 and state()["frames"] - frames <= 1)
+check("nothing happens at rest", processor_time(process) - used <= 10 and state()["drawn"] - frames <= 1)
+
+drawn = state()["drawn"]
+time.sleep(max(0, 60 - time.time() % 60) + 0.3)
+check("a new minute is drawn once", state()["drawn"] - drawn == 1, state()["drawn"] - drawn)
 print("    memory", memory(process), "MB, late", state()["late"])
 check("small", memory(process) < 12, memory(process))
 island("quit")

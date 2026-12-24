@@ -141,6 +141,23 @@ The battery shows beside the time for a moment, and only then:
 - Several batteries count as one, a big one for more than a small one. Those of mice and headsets do not count.
 - `battery = false` hides all of it. The function still answers.
 
+## Music
+
+While something plays, a small cover and four moving bars stand beside the time. The open panel has the player: song, artist, a bar to jump with, and the buttons.
+
+| To | Do |
+|---|---|
+| hear another song | two fingers sideways over the island: to the left for the next one. One movement is one song, however long |
+| pause, or jump | the button and the bar on the panel |
+| bind a key | `island msg music toggle`, `next`, `previous`, `play`, `pause`, `jump 60`, or `jump +10` and `jump -10` |
+| hear what plays, in a script | `island msg music` |
+
+- It works with every player that speaks MPRIS: browsers, Spotify, mpv with its plugin, and most others. With several, the one that plays goes first, then the one that started last.
+- After a pause the cover stays `paused_seconds` longer. The player stays on the panel.
+- The bars listen to what the output plays, and only while you can see them. Nothing is kept or sent. `bars = false` stops the listening; they then stand still.
+- Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
+- `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the panel.
+
 ## Springs
 
 Everything that moves is a spring, written as `[damping, stiffness]`:

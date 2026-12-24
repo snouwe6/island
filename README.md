@@ -4,7 +4,7 @@ A clock at the top of the screen that becomes whatever is needed. Closed, it is 
 
 It is made for the [Umbriel](docs/umbriel.md) window manager, in plain Rust with its own drawing: about 8 MB of memory, no processor time at rest.
 
-It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume, brightness and battery. [docs/design.md](docs/design.md) says what comes next.
+It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume, brightness, battery and music. [docs/design.md](docs/design.md) says what comes next.
 
 ## Try it
 
@@ -32,6 +32,8 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | choose where the clock stays | Ctrl+P, or the words beside Tint: it follows the window in use, visits new windows, or stays at the top |
 | change the volume | two fingers over the clock |
 | set volume or brightness | drag the bar that shows when they change |
+| another song | two fingers sideways over the clock while music plays |
+| pause, jump in a song | the player on the open panel |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
 
 Every one of these is also a function with a name, for keys and scripts:

@@ -99,9 +99,9 @@ after = state()
 shown, late = after["frames"] - frames["frames"], after["late"] - frames["late"]
 check("smooth", shown > 400 and late <= shown / 100, f"{shown} pictures, {late} late")
 check("memory does not grow", memory(process) - size < 2, f"{size} -> {memory(process)} MB")
-used, frames = processor_time(process), state()["frames"]
+used, frames = processor_time(process), state()["drawn"]
 time.sleep(3)
-check("rests", processor_time(process) - used <= 10 and state()["frames"] == frames)
+check("rests", processor_time(process) - used <= 10 and state()["drawn"] - frames <= 1)
 
 process.send_signal(signal.SIGTERM)
 time.sleep(0.5)

@@ -18,6 +18,9 @@ The island prints what goes wrong in the terminal it was started from. Start the
 | "The brightness cannot be set" at the bottom of the panel | logind refused. It only listens to the session in front, and it is not on every system. The terminal says why |
 | "chargers are noticed late" | The kernel's announcements cannot be heard, as in some containers. The island then looks once a minute |
 | "there is no battery" | There is none in `/sys/class/power_supply`, or it does not say how full it is |
+| Music plays and nothing shows | The player does not speak MPRIS (mpv needs the plugin `mpv-mpris`), or it is in `ignore`. `island msg music` says what the island knows |
+| No cover | The player names none, or it is on the internet and `curl` is missing or `download_covers` is off |
+| The bars stand still while music plays | It plays on another output than the one in use, or `bars = false` |
 | Two bars at once | Another shell shows its own. Turn one of them off, here with `volume = false` under `[messages]` |
 | A letter instead of an icon | The program names an icon that is not in your icon theme, "Papirus" or "hicolor" |
 | Dots instead of figures, and no words | It found no font. Put `share/fonts/InterVariable.ttf` back, or set `file` under `[font]` |

@@ -10,6 +10,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
  sound server ─────────────── sound.rs ───┤
  backlight ────────────────── brightness.rs┤
  battery, charger ─────────── battery.rs ─┤
+ music players ────────────── players.rs ─┤
+ the sound itself ─────────── bars.rs ────┤
  settings, wallpaper ──────── watch.rs ───┘               where                      screen reads
 ```
 
@@ -31,6 +33,10 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `sound.rs` | Talks with the sound server, on a thread of its own |
 | `brightness.rs` | Reads and sets the backlight |
 | `battery.rs` | Hears the charger and reads the battery, on a thread of its own, and decides what is news |
+| `music.rs` | Music beside the clock and on the panel: showing it, and what clicks and swipes do |
+| `players.rs` | Hears the players and tells them what to do, on a thread of its own. Which one is shown, and which reports to believe |
+| `cover.rs` | Fetches the cover and makes it small, on a thread |
+| `bars.rs` | Listens to the output and turns the sound into four numbers, only while they can be seen |
 | `picker.rs` | Search and choice |
 | `apps.rs` | Finds programs, and ranks them for a search |
 | `icons.rs` | Finds, draws, tints and keeps icons |
@@ -56,7 +62,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **Hop, do not glide.** The highlight is within half a place of its goal at once and springs the rest (`Spring::hop`). When it glided, it felt like it was chasing you.
 - **Red and blue.** The screen wants blue first. `paint.rs` and `icons.rs` swap them; everywhere else a colour is red, green, blue.
 - **Never wait.** Icons are drawn on a thread of their own, and Umbriel gets at most a fifth of a second to answer. Anything slow belongs on a thread too.
-- **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back.
+- **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back. Music players are worse: they answer late and announce half a song. `Known::learn` in `players.rs` holds all the rules for that, each with a test.
+- **A cover's address is a stranger's.** Any web page can name one. `cover.rs` only fetches over https, only from the open internet and never from this computer or the home network, with limits on size and time.
 - **Memory.** Limits are in [design.md](design.md). The tests measure it.
 
 ## How to

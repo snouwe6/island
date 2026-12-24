@@ -58,6 +58,8 @@ pub struct Input {
     asked: KeyboardInteractivity,
     /// The keyboard went elsewhere: close then.
     pub close_at: Option<f64>,
+    /// That is because the pointer left, so it is off again when the pointer comes back.
+    pointer_left: bool,
 }
 
 impl Default for Input {
@@ -77,6 +79,7 @@ impl Default for Input {
             firm: false,
             asked: KeyboardInteractivity::None,
             close_at: None,
+            pointer_left: false,
         }
     }
 }
@@ -87,7 +90,7 @@ impl Input {
     /// Umbriel only hands it over when asked firmly. Once we have it we hold it loosely, so a click
     /// elsewhere takes it away again, and that closes the panel.
     pub fn take_keyboard(&mut self, yes: bool, sheet: &Sheet) {
-        self.close_at = None;
+        (self.close_at, self.pointer_left) = (None, false);
         self.firm = yes && !self.focused;
         if !yes {
             self.held = None;
@@ -110,8 +113,15 @@ impl Input {
 
     /// The pointer left. If the keyboard is not here either, nobody is using the panel.
     pub fn close_soon_without_keyboard(&mut self, at: f64) {
-        if !self.focused {
-            self.close_at = self.close_at.or(Some(at));
+        if !self.focused && self.close_at.is_none() {
+            (self.close_at, self.pointer_left) = (Some(at), true);
+        }
+    }
+
+    /// The pointer is back. A panel that lost the keyboard to another window closes all the same.
+    pub fn stay_open(&mut self) {
+        if std::mem::take(&mut self.pointer_left) {
+            self.close_at = None;
         }
     }
 
@@ -164,11 +174,14 @@ impl Dispatch<WlPointer, ()> for App {
             Event::Button { state: WEnum::Value(ButtonState::Pressed), button: LEFT_BUTTON, .. } => {
                 app.click()
             }
-            Event::Button { button: LEFT_BUTTON, .. } => app.dragged = None,
+            Event::Button { button: LEFT_BUTTON, .. } => app.release(),
             Event::AxisSource { axis_source } => {
                 app.input.wheel = axis_source == WEnum::Value(AxisSource::Wheel);
             }
             Event::Axis { axis: WEnum::Value(Axis::VerticalScroll), value, .. } => app.scroll(value),
+            Event::Axis { axis: WEnum::Value(Axis::HorizontalScroll), value, .. } => {
+                app.scroll_sideways(value)
+            }
             _ => {}
         }
     }
@@ -206,6 +219,7 @@ impl Dispatch<WlKeyboard, ()> for App {
                 (app.input.focused, app.input.held) = (false, None);
                 if app.is_open() {
                     app.input.close_at = Some(app.now() + app.config.behaviour.close_after);
+                    app.input.pointer_left = false;
                 }
             }
             Event::Key { key, state: WEnum::Value(KeyState::Pressed), .. } => {

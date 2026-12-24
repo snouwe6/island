@@ -3,14 +3,17 @@
 //! Nothing in here changes anything; it only looks at the state in [`View`]. To change how the island
 //! looks, this is the file. Sizes come from `layout.rs`, colours from `theme.rs`.
 
+use crate::bars::{BARS, Levels};
 use crate::clock::Now;
 use crate::config::{Place, Shown};
+use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
-use crate::layout::{Bar, EDGE, FIELD, GAP, Layout, Switch};
+use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MUSIC, PLAYER_HEIGHT, Switch, Touch};
 use crate::message::{Kind, Tone};
-use crate::motion::Motion;
+use crate::motion::{Motion, music_room};
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
+use crate::players::Player;
 use crate::text::{Figures, Words};
 use crate::theme::{Rgb, Theme, blend, text_on};
 
@@ -35,6 +38,17 @@ pub struct View<'a> {
     pub trouble: Option<&'a str>,
     /// What is shown for a moment: how full it is, and how it should look.
     pub message: Option<(Kind, (f64, Tone))>,
+    pub music: Option<Song<'a>>,
+}
+
+/// The song that plays, or was paused.
+pub struct Song<'a> {
+    pub player: &'a Player,
+    pub cover: Option<&'a Cover>,
+    pub levels: Levels,
+    /// How far it is, 0 to 1, and in seconds.
+    pub progress: Option<(f64, f64)>,
+    pub pressed: Option<Touch>,
 }
 
 /// The island's outline at this moment, on its sheet.
@@ -70,6 +84,10 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     let stretch = (v.layout.message_width(v.motion.beside.value) - v.motion.width.value)
         * v.motion.message.value.max(0.0)
         * (1.0 - k);
+    // The cover and the bars take a piece at each end. All the rest happens between them.
+    let room = MUSIC * music_room(v.motion, v.layout.style) * (1.0 - k);
+    let whole = s;
+    let s = Shape { x: s.x + room, width: s.width - 2.0 * room, ..s };
     let widened =
         ((s.width - stretch - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
     // A bar in the clock's place: the time makes room for it. On the panel both fit.
@@ -85,7 +103,7 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
         clock(c, v, s, k, widened.max(aside), faded);
     }
 
-    let Some(words) = words else { return };
+    let Some(words) = words else { return music(c, v, whole, k) };
     let clip =
         Clip { left: s.x + 6.0, top: s.y + 2.0, right: s.x + s.width - 6.0, bottom: s.y + s.height - 2.0 };
 
@@ -119,10 +137,99 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
         }
     }
 
+    let s = whole;
     // What is on the panel appears once there is room for it.
     let alpha = ((open - 0.3) / 0.5).clamp(0.0, 1.0);
     if alpha > 0.0 {
         Panel { c, words, v, x: s.x, y: s.y, right: s.x + s.width, alpha, clip }.draw();
+    }
+    // Last, because the cover lies on the player.
+    music(c, v, whole, k);
+}
+
+/// 3:07, or 1:02:09.
+fn minutes(seconds: f64) -> String {
+    let all = seconds.max(0.0) as u64;
+    let (hours, minutes, seconds) = (all / 3600, all / 60 % 60, all % 60);
+    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
+}
+
+/// The cover and the bars. Like the time, the cover is one thing that travels: from beside the clock to
+/// the player on the panel.
+fn music(c: &mut Canvas, v: &View, s: Shape, k: f64) {
+    let Some(song) = &v.music else { return };
+    let shown = music_room(v.motion, v.layout.style).min(1.0);
+    let bar = s.height.min(v.layout.clock.1 + v.motion.swell.value.max(0.0));
+    let closed = ((shown - 0.4) / 0.6).clamp(0.0, 1.0);
+    // Bars leave at once; there is something better to see on the panel.
+    let beside = closed * (1.0 - k * 5.0).clamp(0.0, 1.0);
+    if beside > 0.0 {
+        let area = bars_box(s.x + s.width, s.y + bar / 2.0);
+        bars(c, v.theme, area, song.levels, beside);
+    }
+    let on_panel = v.layout.player.map(|p| p.cover());
+    // Without a place to go to, it fades; without one to come from, it appears on the panel.
+    let alpha = match on_panel {
+        Some(_) => mix(closed, 1.0, ((k - 0.3) / 0.5).clamp(0.0, 1.0)),
+        None => beside,
+    };
+    if alpha <= 0.0 {
+        return;
+    }
+    let side = mix(COVER[0], COVER[1], if on_panel.is_some() { k } else { 0.0 });
+    let from = (s.x + (MUSIC - COVER[0]) / 2.0 + 4.0, s.y + (bar - COVER[0]) / 2.0);
+    let (x, y) = match on_panel {
+        Some((x, y)) => {
+            // Down with the lower edge.
+            let below = v.layout.panel.1 - y;
+            (mix(from.0, s.x + x, k), mix(from.1, s.y + s.height - below, k))
+        }
+        None => from,
+    };
+    let grown = v.motion.cover.value.clamp(0.0, 1.2);
+    let (x, y, size) = (x + side * (1.0 - grown) / 2.0, y + side * (1.0 - grown) / 2.0, side * grown);
+    match song.cover {
+        Some(cover) if size == COVER[0] => c.picture(&cover.small, x, y, alpha),
+        Some(cover) if size == COVER[1] => c.picture(&cover.large, x, y, alpha),
+        Some(cover) => c.picture_sized(&cover.large, x, y, size, alpha),
+        None => {
+            let tile = blend(v.theme.field, v.theme.ink, 0.08);
+            c.body(x, y, size, size, size * 0.24, tile, alpha);
+            c.note(x + size / 2.0, y + size / 2.0, size * 0.62, v.theme.dim, alpha);
+        }
+    }
+}
+
+const BAR: (f64, f64) = (2.5, 4.5);
+/// Shortest and longest.
+const BAR_HEIGHT: (f64, f64) = (3.0, 15.0);
+
+/// A bar's height in steps of real pixels, so a change too small to see is no change.
+pub fn in_pixels(level: f64, scale: f64) -> f64 {
+    let steps = (BAR_HEIGHT.1 - BAR_HEIGHT.0) * scale;
+    (level * steps).round() / steps
+}
+
+/// The box around the bars, beside the island's right edge.
+fn bars_box(right: f64, middle: f64) -> (f64, f64, f64, f64) {
+    let width = BAR.1 * (BARS - 1) as f64 + BAR.0;
+    (right - 11.0 - width, middle - BAR_HEIGHT.1 / 2.0, width, BAR_HEIGHT.1)
+}
+
+/// Where the bars are on the resting island. None while something else has their place.
+pub fn bars_area(layout: &Layout, motion: &Motion, s: Shape) -> Option<(f64, f64, f64, f64)> {
+    let seen = motion.open.value <= 0.0 && music_room(motion, layout.style) >= 1.0;
+    seen.then(|| bars_box(s.x + s.width, s.y + layout.clock.1 / 2.0))
+}
+
+/// Paints all of `area`, so it can be drawn again on its own.
+pub fn bars(c: &mut Canvas, theme: &Theme, area: (f64, f64, f64, f64), levels: Levels, alpha: f64) {
+    let (x, y, width, height) = area;
+    c.flat(x - 0.5, y - 0.5, width + 1.0, height + 1.0, theme.background, 1.0);
+    for (n, level) in levels.into_iter().enumerate() {
+        let tall = mix(BAR_HEIGHT.0, BAR_HEIGHT.1, level.clamp(0.0, 1.0));
+        let left = x + n as f64 * BAR.1;
+        c.body(left, y + (height - tall) / 2.0, BAR.0, tall, BAR.0 / 2.0, theme.accent, alpha);
     }
 }
 
@@ -251,6 +358,7 @@ impl Panel<'_, '_> {
             let (_, y) = self.v.picker.places.corner(0.0, 0.0);
             self.text("Nothing by that name", EDGE, y + 9.0, 15.0, self.v.theme.dim);
         }
+        self.player();
         self.footer();
     }
 
@@ -401,6 +509,82 @@ impl Panel<'_, '_> {
                 let width = self.words.width(&letter, height, self.c.scale);
                 let top = y + (size - height * 1.45) / 2.0;
                 self.text(&letter, x + (size - width) / 2.0, top, height, text_on(theme.field));
+            }
+        }
+    }
+
+    /// The song, how far it is, and three buttons. Its cover comes from the clock, see `music`.
+    fn player(&mut self) {
+        let Some(place) = self.v.layout.player else { return };
+        let theme = self.v.theme;
+        // It hangs on the panel's lower edge and comes down with it.
+        let up = self.v.layout.panel.1 - (self.clip.bottom + 2.0 - self.y);
+        let top = place.top - up;
+        let width = self.right - self.x - 2.0 * GAP;
+        let (corner, alpha) = (self.inner_corner(), self.alpha);
+        self.c.body(self.x + GAP, self.y + top, width, PLAYER_HEIGHT, corner, theme.field, alpha);
+        let (left, right) = place.text;
+        let Some(song) = &self.v.music else {
+            return self.text("Nothing plays", left, top + 28.0, 15.0, theme.dim);
+        };
+        let player = song.player;
+        let lower = if player.artist.is_empty() { &player.name } else { &player.artist };
+        let title = self.words.shorten(&player.title, 15.0, right - left, self.c.scale);
+        let lower = self.words.shorten(lower, 13.0, right - left, self.c.scale);
+        self.text(&title, left, top + 8.0, 15.0, theme.ink);
+        self.text(&lower, left, top + 28.0, 13.0, theme.dim);
+
+        let middle = place.bar() - up;
+        match (place.song, song.progress, player.length) {
+            (Some((from, to)), Some((part, seconds)), Some(length)) => {
+                const THICK: f64 = 4.0;
+                self.text(&minutes(seconds), left, middle - 8.5, 12.0, theme.dim);
+                let whole = minutes(length);
+                let start = right - self.words.width(&whole, 12.0, self.c.scale);
+                self.text(&whole, start, middle - 8.5, 12.0, theme.dim);
+                let (x, y) = (self.x + from, self.y + middle - THICK / 2.0);
+                let back = blend(theme.field, theme.ink, 0.18);
+                self.c.body(x, y, to - from, THICK, THICK / 2.0, back, alpha);
+                let full = (part * (to - from)).max(THICK);
+                self.c.body(x, y, full, THICK, THICK / 2.0, theme.accent, alpha);
+            }
+            // A live stream, or a player that does not say how long it is: only the time gone by.
+            (Some(_), _, None) => {
+                let gone = minutes(player.position(std::time::Instant::now()));
+                self.text(&gone, left, middle - 8.5, 12.0, theme.dim);
+            }
+            _ => {}
+        }
+
+        let y = self.y + top + PLAYER_HEIGHT / 2.0;
+        for (touch, x) in place.buttons() {
+            let able = match touch {
+                Touch::Previous => player.can_previous,
+                Touch::Next => player.can_next,
+                _ => true,
+            };
+            let ink = if able { theme.ink } else { blend(theme.field, theme.dim, 0.5) };
+            let given = if song.pressed == Some(touch) { self.v.motion.press.value } else { 0.0 };
+            let (x, size) = (self.x + x, (1.0 + given).clamp(0.6, 1.3));
+            if !self.fits(x - self.x + 12.0, 0.0) {
+                continue;
+            }
+            match touch {
+                Touch::Toggle if player.playing => {
+                    for side in [-6.0, 1.5] {
+                        let (w, h) = (4.5 * size, 16.0 * size);
+                        self.c.body(x + side * size, y - h / 2.0, w, h, 1.4, ink, alpha);
+                    }
+                }
+                Touch::Toggle => {
+                    self.c.corners(x, y, size, &[(-5.0, -8.5), (9.0, 0.0), (-5.0, 8.5)], ink, alpha);
+                }
+                _ => {
+                    let way = if touch == Touch::Next { size } else { -size };
+                    let mirrored = |all: [(f64, f64); 3]| all.map(|(dx, dy)| (dx * way, dy * size));
+                    self.c.corners(x, y, 1.0, &mirrored([(-7.0, -5.5), (0.0, 0.0), (-7.0, 5.5)]), ink, alpha);
+                    self.c.corners(x, y, 1.0, &mirrored([(0.0, -5.5), (7.0, 0.0), (0.0, 5.5)]), ink, alpha);
+                }
             }
         }
     }

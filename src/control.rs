@@ -27,6 +27,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("volume", "up, down, mute or a number; up and down take a number too; nothing says how loud it is"),
     ("brightness", "up, down or a number, like volume"),
     ("battery", "show how full it is, and whether the charger is in"),
+    ("music", "toggle, play, pause, next, previous, jump SECONDS (or +10, -10); nothing says what plays"),
     ("reload", "read the settings and colours again, and look at the battery"),
     ("state", "say how it is, for scripts"),
     ("finger", "pretend a swipe, for tests: b FINGERS, u DX DY SECONDS, e CANCELLED SECONDS"),
@@ -77,6 +78,7 @@ impl App {
             "volume" => return self.call_level(Kind::Volume, rest),
             "brightness" => return self.call_level(Kind::Brightness, rest),
             "battery" => return self.call_battery(),
+            "music" => return self.call_music(rest),
             "reload" => {
                 if let Some(battery) = &self.battery {
                     battery.look();
@@ -136,6 +138,17 @@ impl App {
             "brightness": self.level(Kind::Brightness).map(|l| (l.0 * 100.0).round()),
             "battery": self.power.map(|p| p.percent),
             "plugged": self.power.map(|p| p.plugged),
+            "music": self.music.player.as_ref().map(|p| json!({
+                "player": p.name,
+                "playing": p.playing,
+                "title": p.title,
+                "artist": p.artist,
+                "position": p.position(std::time::Instant::now()),
+                "length": p.length,
+            })),
+            "cover": self.music.covers.as_ref().is_some_and(|c| c.now.is_some()),
+            "bars": self.music.is_listening().then_some(self.music.levels),
+            "drawn": self.frames.drawn,
             "frames": self.frames.shown,
             "late": self.frames.late,
             "trouble": self.trouble,

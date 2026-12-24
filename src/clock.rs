@@ -42,6 +42,12 @@ pub fn now(hours: u32) -> Now {
     }
 }
 
+/// Counts minutes. Another number means that the clock shows another time.
+pub fn minute() -> i64 {
+    // SAFETY: without a pointer, time() only returns a number.
+    unsafe { libc::time(std::ptr::null_mut()) }.div_euclid(60)
+}
+
 /// Seconds until the next minute begins.
 pub fn until_next_minute() -> f64 {
     // SAFETY: without a pointer, time() only returns a number.

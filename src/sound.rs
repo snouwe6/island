@@ -132,7 +132,8 @@ fn listen(shared: &Mutex<Shared>, bell: &UnixStream) {
     }
 }
 
-struct Server {
+/// One connection with the sound server.
+pub struct Server {
     stream: UnixStream,
     version: u16,
     number: u32,
@@ -141,7 +142,7 @@ struct Server {
 }
 
 impl Server {
-    fn connect() -> Result<Server, Problem> {
+    pub fn connect() -> Result<Server, Problem> {
         let path = pulseaudio::socket_path_from_env().ok_or("no sound server")?;
         let stream = UnixStream::connect(path)?;
         stream.set_read_timeout(Some(PATIENCE))?;
@@ -162,7 +163,6 @@ impl Server {
         let mut about = protocol::Props::new();
         about.set(protocol::Prop::ApplicationName, c"island");
         server.ask(&Command::SetClientName(about))?;
-        server.tell(&Command::Subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER))?;
         Ok(server)
     }
 
@@ -200,6 +200,53 @@ impl Server {
         Ok(packet)
     }
 
+    /// Hear what an output plays, from now on, as one channel of 16 bits. `piece` is how many samples
+    /// to send at once. Returns the number its sound will carry; read it with `sound`.
+    pub fn record(&mut self, output: &CString, rate: u32, piece: u32) -> Result<u32, Problem> {
+        let mut about = protocol::Props::new();
+        about.set(protocol::Prop::MediaName, c"Moving bars");
+        let wish = protocol::RecordStreamParams {
+            sample_spec: protocol::SampleSpec {
+                format: protocol::SampleFormat::S16Le,
+                channels: 1,
+                sample_rate: rate,
+            },
+            channel_map: protocol::ChannelMap::mono(),
+            // Every output has a source of this name that repeats what it plays.
+            source_name: Some(CString::new([output.as_bytes(), b".monitor"].concat())?),
+            buffer_attr: protocol::stream::BufferAttr {
+                max_length: u32::MAX,
+                fragment_size: piece * 2,
+                ..Default::default()
+            },
+            flags: protocol::stream::StreamFlags { adjust_latency: true, ..Default::default() },
+            props: about,
+            ..Default::default()
+        };
+        let packet = self.ask(&Command::CreateRecordStream(wish))?;
+        let (_, made) = protocol::read_reply_message::<protocol::CreateRecordStreamReply>(
+            &mut Cursor::new(packet),
+            self.version,
+        )?;
+        Ok(made.channel)
+    }
+
+    /// The next piece of a recording. None: nothing for a while, or it was something else.
+    pub fn sound(&mut self, channel: u32) -> Result<Option<Vec<u8>>, Problem> {
+        let mut packet = match self.read() {
+            Ok(packet) => packet,
+            Err(e) => {
+                let late = e.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+                return match late {
+                    Some(std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(None),
+                    _ => Err(e),
+                };
+            }
+        };
+        let about = protocol::read_descriptor(&mut Cursor::new(&packet))?;
+        Ok((about.channel == channel).then(|| packet.split_off(protocol::DESCRIPTOR_SIZE)))
+    }
+
     /// The output in use. None while there is none.
     fn output(&mut self) -> Result<Option<SinkInfo>, Problem> {
         let which = protocol::GetSinkInfo { index: None, name: Some(IN_USE.into()) };
@@ -215,6 +262,7 @@ impl Server {
     fn serve(&mut self, shared: &Mutex<Shared>, bell: &UnixStream) -> Result<(), Problem> {
         // How the channels were divided when there was last something to hear.
         let mut balance: Option<(CString, ChannelVolume)> = None;
+        self.tell(&Command::Subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER))?;
         self.changed = true;
         loop {
             let (level, mute, asked) = {

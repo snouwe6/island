@@ -2,7 +2,7 @@
 
     tests/run python3 tests/icons.py target/release/island [FOLDER FOR PICTURES]
 
-It uses the programs that are installed on this computer.
+With pictures it uses the programs that are installed on this computer, otherwise its own.
 """
 import time
 
@@ -57,7 +57,8 @@ with open(os.environ["ISLAND_PALETTE"]) as f:
 with open(PALETTE, "w") as f:
     f.write(colours)
 time.sleep(1)
-process = start_island(ISLAND_PALETTE=PALETTE)
+OWN = {} if PICTURES else {"XDG_DATA_HOME": own_programs(), "XDG_DATA_DIRS": "/nowhere"}
+process = start_island(ISLAND_PALETTE=PALETTE, **OWN)
 island("place", "top")  # the pointer has to know where the panel is
 
 island("open")
@@ -118,7 +119,7 @@ picture("8-other-wallpaper")
 
 island("quit")
 process.wait(3)
-process = start_island(ISLAND_PALETTE=PALETTE)
+process = start_island(ISLAND_PALETTE=PALETTE, **OWN)
 check("remembers icons and tint", state()["grid"] and state()["tint"])
 before = memory(process)
 open_and_close(20)

@@ -24,6 +24,7 @@ pub struct Config {
     pub colours: Colours,
     pub motion: Motion,
     pub messages: Messages,
+    pub music: Music,
     pub behaviour: Behaviour,
     pub font: Font,
 }
@@ -200,6 +201,32 @@ pub struct Font {
     pub file: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Music {
+    pub closed: bool,
+    pub bars: bool,
+    pub panel: bool,
+    pub paused_seconds: f64,
+    pub download_covers: bool,
+    pub swipe: bool,
+    pub ignore: Vec<String>,
+}
+
+impl Default for Music {
+    fn default() -> Self {
+        Music {
+            closed: true,
+            bars: true,
+            panel: true,
+            paused_seconds: 5.0,
+            download_covers: true,
+            swipe: true,
+            ignore: vec![],
+        }
+    }
+}
+
 impl Default for Clock {
     fn default() -> Self {
         Clock { style: Style::Clean, hours: 24, width: 84.0, height: 32.0, top: 6.0 }
@@ -343,6 +370,7 @@ impl Config {
             ("messages.seconds", self.messages.seconds, 0.3, 30.0),
             ("messages.low_seconds", self.messages.low_seconds, 0.3, 60.0),
             ("messages.step", self.messages.step, 1.0, 50.0),
+            ("music.paused_seconds", self.music.paused_seconds, 0.0, 3600.0),
             ("behaviour.visit_time", self.behaviour.visit_time, 0.2, 60.0),
             ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),
             ("behaviour.close_after", self.behaviour.close_after, 0.0, 60.0),

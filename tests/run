@@ -22,11 +22,11 @@ trap 'kill $umbriel 2>/dev/null; wait $umbriel 2>/dev/null; rm -rf "$box"' EXIT
 
 for _ in $(seq 100); do
   screen=$(ls "$box" | grep -E '^wayland-[0-9]+$' | head -1)
-  [ -n "$screen" ] && break
+  UMBRIEL_SOCKET=$(find "$box" -type s -name '*umbriel*' | head -1) # it comes a little later
+  [ -n "$screen" ] && [ -n "$UMBRIEL_SOCKET" ] && break
   sleep .05
 done
 export WAYLAND_DISPLAY=$screen
-UMBRIEL_SOCKET=$(find "$box" -type s -name '*umbriel*' | head -1)
 export UMBRIEL_SOCKET
 
 "$@"

@@ -33,6 +33,22 @@ def start_island(**environment):
     return process
 
 
+def own_programs(count=30):
+    """A folder with programs and icons, for XDG_DATA_HOME: a test must not depend on what is installed."""
+    box = os.environ["XDG_RUNTIME_DIR"] + "/programs"
+    icons = box + "/icons/hicolor/scalable/apps"
+    os.makedirs(box + "/applications")
+    os.makedirs(icons)
+    for n in range(count):
+        name = "Alacritty" if n == 0 else f"Program {n:02}"
+        with open(f"{box}/applications/own{n}.desktop", "w") as f:
+            f.write(f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\nIcon=own{n}\n")
+        with open(f"{icons}/own{n}.svg", "w") as f:
+            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" '
+                    f'height="40" rx="10" fill="hsl({n * 47 % 360},60%,45%)"/><circle cx="24" cy="24" r="10" fill="#fff"/></svg>')
+    return box
+
+
 def start_window():
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     return subprocess.Popen(["alacritty", "--config-file", "/dev/null", "-e", "sleep", "60"], **quiet)
@@ -52,6 +68,42 @@ def start_sound():
             break
         time.sleep(0.05)
     return server
+
+
+def start_bus():
+    """A session bus of its own, so the players of the real one stay out of it."""
+    address = "unix:path=" + os.environ["XDG_RUNTIME_DIR"] + "/bus"
+    server = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--address=" + address],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(server.kill)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
+    time.sleep(0.3)
+    return server
+
+
+class StandIn:
+    """A music player that plays nothing: `player.py`. It writes down what it is told."""
+
+    def __init__(self, name):
+        self.process = subprocess.Popen(
+            [sys.executable, os.path.join(os.path.dirname(__file__), "player.py"), name],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        atexit.register(self.process.kill)
+        os.set_blocking(self.process.stdout.fileno(), False)
+        time.sleep(0.4)
+
+    def say(self, **changes):
+        """Change properties. `seeked` announces a jump, `quiet` announces nothing."""
+        print(json.dumps(changes), file=self.process.stdin, flush=True)
+        time.sleep(0.25)
+
+    def told(self):
+        """What it was told since the last time."""
+        return (self.process.stdout.buffer.read() or b"").decode().split("\n")[:-1]
+
+    def quit(self):
+        self.process.stdin.close()
+        self.process.wait(3)
 
 
 def start_keyboard():
@@ -89,10 +141,16 @@ def click(x, y):
     time.sleep(0.1)
 
 
-def scroll(by, times):
+def scroll(by, times, sideways=False):
     """Two fingers, in small movements like a touchpad's."""
     for _ in range(times):
-        run("wlrctl", "pointer", "scroll", str(by), "0")
+        run("wlrctl", "pointer", "scroll", *(("0", str(by)) if sideways else (str(by), "0")))
+
+
+def colour(x, y):
+    """Red, green and blue of this point on the screen."""
+    picture = subprocess.run(["grim", "-s", "1", "-t", "ppm", "-g", f"{x},{y} 1x1", "-"], capture_output=True).stdout
+    return tuple(picture[-3:])
 
 
 def memory(process):

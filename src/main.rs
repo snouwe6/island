@@ -4,11 +4,13 @@
 
 mod app;
 mod apps;
+mod bars;
 mod battery;
 mod brightness;
 mod clock;
 mod config;
 mod control;
+mod cover;
 mod fingers;
 mod font;
 mod icons;
@@ -16,8 +18,10 @@ mod layout;
 mod levels;
 mod message;
 mod motion;
+mod music;
 mod paint;
 mod picker;
+mod players;
 mod pull;
 mod seat;
 mod sheet;
@@ -33,6 +37,7 @@ mod wayland;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
@@ -149,7 +154,8 @@ fn start(globals: &GlobalList, qh: &QueueHandle<App>) -> App {
 
 /// The heart: sleep until something happens, then act on it. At rest this uses no processor time.
 fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::unix::net::UnixListener) {
-    let mut watch = Watch::new(&app.config);
+    let palette = |app: &App| PathBuf::from(theme::palette_file(&app.config.colours));
+    let mut watch = Watch::new(&config::file(), &palette(app));
     let mut fingers = Fingers::new();
     let mut callers: Vec<UnixStream> = vec![];
     let mut tried_umbriel = 0.0;
@@ -157,6 +163,7 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
     while !app.quit && !STOP.load(Ordering::Relaxed) {
         app.read_umbriel();
         app.place_if_needed();
+        app.listen_if_seen();
         if app.is_placed() && !app.main.waiting && app.motion.is_moving() {
             app.draw();
         }
@@ -172,6 +179,7 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             break;
         }
         let Some(screen) = queue.prepare_read() else { continue };
+        let [players, cover, bars] = app.music.fds();
         let sources = [
             screen.connection_fd().as_raw_fd(),
             app.umbriel.fd().unwrap_or(-1),
@@ -181,6 +189,9 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             app.sound.as_ref().map_or(-1, |s| s.fd()),
             app.brightness.as_ref().map_or(-1, |b| b.fd()),
             app.battery.as_ref().map_or(-1, |b| b.fd()),
+            players,
+            cover,
+            bars,
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -197,17 +208,16 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         } else {
             drop(screen);
         }
-        if woken == 0 {
-            app.draw(); // a new minute, most likely
+        if app.is_placed() && app.frames.minute != clock::minute() {
+            app.draw();
         }
         app.collect_icons();
         if has(3) {
             let changed = watch.read();
             if changed.config {
                 app.reload_config();
-                watch = Watch::new(&app.config); // the palette may be another file now
             }
-            if changed.palette {
+            if changed.palette | (changed.config && watch.follow(&palette(app))) {
                 app.reload_theme();
             }
         }
@@ -224,6 +234,15 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         }
         if has(7) {
             app.feel();
+        }
+        if has(8) {
+            app.hear_players();
+        }
+        if has(9) {
+            app.collect_cover();
+        }
+        if has(10) {
+            app.move_bars();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

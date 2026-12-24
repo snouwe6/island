@@ -72,6 +72,40 @@ impl Canvas<'_> {
             None,
         );
     }
+    /// A square picture at any size, for while it moves. `x`, `y` is its top left.
+    pub fn picture_sized(&mut self, p: &tiny_skia::Pixmap, x: f64, y: f64, side: f64, a: f64) {
+        let quality = tiny_skia::FilterQuality::Bilinear;
+        let paint =
+            tiny_skia::PixmapPaint { opacity: a.clamp(0.0, 1.0) as f32, quality, ..Default::default() };
+        let (s, size) = (self.scale, (side * self.scale / p.width() as f64) as f32);
+        let place = Transform::from_row(size, 0.0, 0.0, size, (x * s) as f32, (y * s) as f32);
+        let (mut m, _) = self.map();
+        m.draw_pixmap(0, 0, p.as_ref(), &paint, place, None);
+    }
+    /// A shape with straight edges, its corners in points around `x`, `y`. Slightly rounded.
+    pub fn corners(&mut self, x: f64, y: f64, size: f64, all: &[(f64, f64)], c: Rgb, a: f64) {
+        let path = || {
+            let mut b = PathBuilder::new();
+            for (n, (dx, dy)) in all.iter().enumerate() {
+                let (px, py) = ((x + dx * size) as f32, (y + dy * size) as f32);
+                if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+            }
+            b.close();
+            b
+        };
+        self.fill(path(), c, a);
+    }
+    /// A note, for a song without a cover. `x`, `y` is the middle.
+    pub fn note(&mut self, x: f64, y: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.dot(x - 2.2 * u, y + 4.0 * u, 2.6 * u, c, a);
+        let mut b = PathBuilder::new();
+        for (n, (dx, dy)) in [(-0.4, 4.0), (-0.4, -5.5), (4.2, -3.6)].into_iter().enumerate() {
+            let (px, py) = ((x + dx * u) as f32, (y + dy * u) as f32);
+            if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+        self.line(b, 1.6 * u, c, a);
+    }
     /// A rounded box whose corners flow into the sides, as on a phone.
     #[allow(clippy::too_many_arguments)]
     pub fn body(&mut self, x: f64, y: f64, w: f64, h: f64, r: f64, c: Rgb, a: f64) {

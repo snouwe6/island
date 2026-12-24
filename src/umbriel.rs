@@ -61,7 +61,8 @@ pub struct Umbriel {
 }
 
 fn path() -> String {
-    env::var("UMBRIEL_SOCKET").unwrap_or_else(|_| {
+    // Set but empty is as good as not set: connecting to nothing says "Invalid argument" for ever.
+    env::var("UMBRIEL_SOCKET").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| {
         format!(
             "{}/umbriel-{}.sock",
             env::var("XDG_RUNTIME_DIR").unwrap_or_default(),

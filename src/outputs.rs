@@ -276,10 +276,7 @@ mod tests {
     fn a_headset_by_its_own_name_with_its_battery() {
         let port = [("Headset", PortType::Headset, PortAvailable::Yes)];
         let all = worth_showing(&[sink("bluez_output.00_00_00_00_00_01.1", "Buds", &[], &port)], None);
-        assert_eq!(
-            (all[0].name.as_str(), all[0].look, &all[0].port),
-            ("Buds", Look::Headphones, &None)
-        );
+        assert_eq!((all[0].name.as_str(), all[0].look, &all[0].port), ("Buds", Look::Headphones, &None));
         assert_eq!(all[0].address.as_deref(), Some("00:00:00:00:00:01"));
         assert_eq!(address("alsa_output.pci"), None);
         assert_eq!(address("bluez_output.odd"), None);

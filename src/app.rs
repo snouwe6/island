@@ -14,13 +14,13 @@ use crate::card;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
-use crate::layout::{Layout, MUSIC, Switch};
+use crate::layout::{Layout, MUSIC};
 use crate::message::{Kind, Messages};
 use crate::motion::{Feels, Motion, music_room};
 use crate::music::Music;
 use crate::notices::Notices;
 use crate::outputs::Output;
-use crate::page::{Asking, Page, Row};
+use crate::page::{Asking, Page, Row, TabSwipe};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
@@ -169,6 +169,7 @@ pub struct App {
     swipe: Option<Pull>,
     push: Option<Push>,
     pub scrolled: f64,
+    pub tab_swipe: TabSwipe,
 
     pub frames: Frames,
     started: Instant,
@@ -241,6 +242,7 @@ impl App {
             swipe: None,
             push: None,
             scrolled: 0.0,
+            tab_swipe: TabSwipe::default(),
             frames: Frames::default(),
             started: Instant::now(),
             quit: false,
@@ -301,10 +303,10 @@ impl App {
             return self.draw();
         }
         let old = std::mem::replace(&mut self.config, config);
-        let player = self.layout.player.is_some() && self.config.music.panel;
         self.layout = Layout::new(&self.config);
-        self.layout.show_player(player);
+        self.arrange_player();
         self.feels = Feels::new(&self.config.motion);
+        self.place_tab(true);
         self.main.resize(self.layout.sheet.0, self.layout.sheet.1);
         self.margins = (i32::MIN, 0);
         if self.messages.shown().is_some_and(|kind| !self.config.messages.shows(kind)) {
@@ -356,7 +358,6 @@ impl App {
         if open && !self.is_open() {
             self.look_at_session();
             self.prepare();
-            self.arrange_player();
             // A window low on the screen: the panel goes up until it fits.
             let lowest = (self.screen.height - self.layout.panel.1 - 8.0).max(8.0);
             if self.motion.y.target > lowest {
@@ -377,6 +378,9 @@ impl App {
 
     /// Fill the panel before it shows.
     fn prepare(&mut self) {
+        self.arrange_player();
+        self.picker.rearrange(self.layout.places(self.is_grid()));
+        self.place_tab(true);
         if self.picker.apps.is_empty() {
             self.picker.fill(self.everything(), &self.config.apps.hidden);
         }
@@ -524,7 +528,7 @@ impl App {
     pub fn set_view(&mut self, icons: bool) {
         (self.grid, self.remembered.icons) = (icons, icons);
         self.remembered.save();
-        self.picker.rearrange(self.layout.places(icons));
+        self.picker.rearrange(self.layout.places(self.is_grid()));
         self.place_highlight();
         self.fetch_icons();
     }
@@ -613,8 +617,8 @@ impl App {
         let at = self.pointer();
         let cursor = if !self.is_open()
             || self.pointed_app().is_some()
-            || self.layout.switch_at(at).is_some()
-            || self.shows_bell() && self.layout.is_bell(at)
+            || self.tab_at(at).is_some()
+            || self.clears_messages(at)
             || self.layout.user_at(at, self.users.len()).is_some()
             || self.player_at(at).is_some()
             || self.is_timer(at)
@@ -645,9 +649,10 @@ impl App {
         }
         if !self.is_open() {
             self.show(true, None);
-        } else if self.shows_bell() && self.layout.is_bell(self.pointer()) {
-            let there = self.page == Page::Messages;
-            self.turn_to(if there { Page::Programs } else { Page::Messages });
+        } else if let Some(page) = self.tab_at(self.pointer()) {
+            self.turn_to(page);
+        } else if self.clears_messages(self.pointer()) {
+            self.clear_messages();
         } else if self.is_timer(self.pointer()) {
             self.turn_to(Page::Programs);
             self.search("timer".into());
@@ -660,23 +665,6 @@ impl App {
             self.forget_password(); // a row was meant, not the field
             self.choose(n as isize - self.picker.chosen as isize);
             self.launch();
-        } else {
-            let on_page = self.page != Page::Programs;
-            match self.layout.switch_at(self.pointer()) {
-                Some(Switch::Network | Switch::Bluetooth) if on_page => self.back(),
-                Some(Switch::View) if self.page == Page::Messages => self.clear_messages(),
-                _ if on_page => {}
-                Some(Switch::Network) if self.shows_pages() => self.turn_to(Page::Network),
-                Some(Switch::Bluetooth) if self.shows_pages() => self.turn_to(Page::Bluetooth),
-                Some(Switch::Sound) if self.shows_pages() => self.turn_to(Page::Sound),
-                Some(Switch::Network | Switch::Bluetooth | Switch::Sound) => {}
-                Some(Switch::View) => self.set_view(!self.grid),
-                Some(Switch::Tint) => self.set_tint(!self.tinted),
-                // A message about trouble covers this word.
-                Some(Switch::Place) if self.trouble.is_none() => self.set_place(self.place.next()),
-                Some(Switch::Place) => {}
-                None => {}
-            }
         }
         self.show_cursor();
         self.draw();
@@ -688,10 +676,15 @@ impl App {
         self.draw();
     }
 
-    /// The words for the pages are in the footer, unless something else has to be there.
-    pub fn shows_pages(&self) -> bool {
-        let name_there = self.is_grid() && !self.config.apps.names;
-        self.config.panel.pages && self.trouble.is_none() && !name_there
+    /// The words "Clear all" are here.
+    fn clears_messages(&self, at: (f64, f64)) -> bool {
+        self.is_open() && self.has_messages() && self.layout.is_beside_field(at)
+    }
+
+    /// There is something to clear away, and no search in its place.
+    pub fn has_messages(&self) -> bool {
+        let is_message = |r: &crate::page::Row| matches!(r.act, crate::page::Act::Message(_));
+        self.page == Page::Messages && self.picker.query.is_empty() && self.rows.iter().any(is_message)
     }
 
     /// The button is up again.
@@ -716,6 +709,9 @@ impl App {
                     self.scroll_level(if self.input.wheel { -by } else { by });
                 }
                 return;
+            }
+            if self.tab_at(self.pointer()).is_some() {
+                return self.swipe_tabs(by);
             }
             if self.picker.places.is_below_top(self.pointer().1) {
                 let rows = steps(&mut self.scrolled, by, self.picker.places.scroll);
@@ -767,7 +763,7 @@ impl App {
         if self.picker.apps.is_empty() {
             self.prepare();
         }
-        self.arrange_player();
+        self.ask_player();
         self.follow(open);
     }
 
@@ -991,9 +987,9 @@ impl App {
             rows: &self.rows,
             field: &self.field_text(),
             hint: &self.field_hint(),
-            pages: self.shows_pages(),
+            tabs: &self.tabs(),
+            clears: self.has_messages(),
             tinted: self.tinted,
-            place: self.place,
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),

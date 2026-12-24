@@ -118,7 +118,9 @@ check("sideways is the next song", player.told() == ["Next"])
 tap(MIDDLE, TOP + 16)
 time.sleep(0.7)
 player.told()
-bar = TOP + 390 + 58
+tap(*map(int, tab("sound")))
+time.sleep(0.4)
+bar = TOP + 146 + 58
 drag((MIDDLE, bar), (40, 0), lift=False)
 check("the song is told only on lifting", player.told() == [])
 touch("u")

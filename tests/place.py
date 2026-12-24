@@ -25,9 +25,10 @@ def focus(window):
 
 
 def click_place():
-    """Click the word on the panel, wherever the panel is."""
+    """Click the row in the settings, wherever the panel is."""
     left = min(max(state()["x"] - 260, 8), 1440 - 520 - 8)
-    click(left + 340, state()["y"] + 408)
+    click(*tab("settings", left, state()["y"]))
+    click(left + 200, state()["y"] + 146 + 80 + 18)
 
 
 keyboard = start_keyboard()

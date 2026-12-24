@@ -37,7 +37,7 @@ enum Does {
     List(f64, Pull),
     /// Stopped a gliding list. Lifting must not start a program.
     Stop,
-    /// Sideways: another song.
+    /// Sideways: another song, or over the tabs another page.
     Side,
     /// Pushes the notification with this number back into the clock.
     Fold(u32),
@@ -57,6 +57,7 @@ enum On {
     Message(u32),
     Programs,
     Player,
+    Tabs,
     /// Anywhere else on the open panel.
     Panel,
 }
@@ -78,12 +79,12 @@ fn way(on: On, side: f64, down: f64) -> Option<Way> {
     }
     let sideways = side.abs() > down.abs();
     Some(match on {
-        On::Closed | On::Player if sideways => Way::Side,
+        On::Closed | On::Player | On::Tabs if sideways => Way::Side,
         On::Message(id) if sideways => Way::Slide(id),
         On::Programs | On::Message(_) if !sideways => Way::List,
         On::Card if sideways || down < 0.0 => Way::Fold,
         On::Closed | On::Card if down > 0.0 => Way::Pull,
-        On::Panel | On::Player if !sideways && down < 0.0 => Way::Pull,
+        On::Panel | On::Player | On::Tabs if !sideways && down < 0.0 => Way::Pull,
         _ => Way::Nothing,
     })
 }
@@ -245,6 +246,8 @@ impl App {
             On::Card
         } else if !self.is_open() {
             On::Closed
+        } else if self.tab_at(at).is_some() {
+            On::Tabs
         } else if self.layout.is_player(at) {
             On::Player
         } else if let Some(id) = self.pointed_message() {

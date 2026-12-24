@@ -120,11 +120,14 @@ check("the volume did not move", state()["volume"] == volume, (volume, state()["
 height = state()["height"]
 click(MIDDLE, TOP + 16)
 time.sleep(0.8)
+check("the programs are as without music", state()["open"] == 1 and state()["height"] == 448, state()["height"])
+click(*tab("sound"))
+time.sleep(0.4)
 now = state()
-check("the panel has a player", now["open"] == 1 and now["height"] > 440, now["height"])
+check("the player has a page, the panel stays", (now["page"], now["height"]) == ("sound", 448), now["height"])
 check("no listening when no bar is seen", now["bars"] is None, now["bars"])
 picture("panel", "440,0 560x480", "2")
-seen = colour(int(MIDDLE - 260 + 16 + 10 + 34), int(TOP + 390 + 10 + 24))  # the circle on the cover
+seen = colour(int(MIDDLE - 260 + 16 + 10 + 34), int(TOP + 146 + 10 + 24))  # the circle on the cover
 check("the cover is seen on the panel", seen[0] > 200 > 170 > seen[1] > 90 > seen[2], seen)
 run("wlrctl", "pointer", "move", "-4000", "-4000")
 point(MIDDLE, TOP + 60)
@@ -134,7 +137,7 @@ left, top, tall = MIDDLE - now["width"] / 2, TOP, now["height"]
 player.told()
 buttons = {}
 for x in range(int(left + now["width"] - 150), int(left + now["width"] - 10), 19):
-    click(x, top + tall - 72)
+    click(x, top + 146 + 38)
     time.sleep(0.12)
     for word in player.told():
         buttons[word] = x
@@ -193,7 +196,7 @@ time.sleep(0.8)
 check("the clock is plain again", state()["width"] == 84, state()["width"])
 island("open")
 time.sleep(0.8)
-check("the panel is as before music", state()["height"] == tall - 84, state()["height"])
+check("the panel is as before music", state()["height"] == tall, state()["height"])
 island("close")
 time.sleep(0.6)
 

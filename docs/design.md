@@ -52,11 +52,11 @@ Reserved and professional, poppy and minimal (the owner's words, 23 December).
 ## Pointer and choice
 - The program under the pointer is the chosen one. The highlight is within half a place of it at once and hops the rest; it never trails (the owner: "it feels like it's chasing you").
 - Two fingers over the programs move the choice a row at a time, both ways. Above them they push the island shut.
-- Programs show as a list or as icons: the word at the bottom right, Ctrl+I, or `apps icons` / `apps list`. Names stand under the icons. Icons keep their own colours or take the wallpaper's: the word Tint, Ctrl+T, or `tint on` / `tint off`. Both choices are remembered.
+- Programs show as a list or as icons: the tab Settings, Ctrl+I, or `apps icons` / `apps list`. Names stand under the icons. Icons keep their own colours or take the wallpaper's: the tab Settings, Ctrl+T, or `tint on` / `tint off`. Both choices are remembered.
 - From gpui-kit (Apache-2.0) only ideas are used, no code: small scroll movements add up, and a highlight keeps its shape and moves. The island stays on stable Rust.
 
 ## Volume, brightness, battery, music (approved 24 December)
-The clock stretches sideways into a slim bar and settles back; a card below the clock is a setting. The bar can be dragged. Battery shows outside only when it is plugged in, unplugged or low; inside the open panel it always has its place, top right (the owner: "on the outside i cant see it but inside its sitting right there"). Music shows a small cover and moving bars; the player is on the panel. Each part can be turned off.
+The clock stretches sideways into a slim bar and settles back; a card below the clock is a setting. The bar can be dragged. Battery shows outside only when it is plugged in, unplugged or low; inside the open panel it always has its place, top right (the owner: "on the outside i cant see it but inside its sitting right there"). Music shows a small cover and moving bars; the player is on the tab Sound. Each part can be turned off.
 
 | Question | Chosen | Why not the others |
 |---|---|---|
@@ -94,6 +94,18 @@ Asked for by the owner: "the interface must be touch-friendly as well".
 | Noticing changes | any signal, gathered for a quarter of a second, then one question for everything | following each property: more code, and one missed signal stays wrong |
 | The number while pairing | two rows, yes and no | a key or the field: no way to answer with a finger |
 | A no while pairing | written byte by byte | the library: it cannot send errors, and the device took it for a yes |
+
+## Tabs (24 December)
+The owner: "not all controls or buttons should be in one page, separate them cleanly and nicely". Of 57 other shells 49 have tabs or pages. Each page has one job, and the row at the bottom holds nothing but the ways to them.
+
+| Question | Chosen | Why not the others |
+|---|---|---|
+| Where | at the bottom, a sign above a name | at the top: the clock is there. Signs alone: people have to guess |
+| How wide | all the same, always | the open one wider: everything beside it moves, and in FluxIsland the light behind it ran late for that reason |
+| What moves | one quiet light behind the open tab, on the spring of the highlight. The page itself is there at once | pages that slide: something to wait for, many times a day |
+| Changing by pointing | no | in Isle it is a setting, and off: a pointer on its way elsewhere changes the page |
+| Swiping | over the tabs, one page for each movement | over the list: that is what scrolls it |
+| The player | on the page Sound, above the outputs, also when nothing plays | on every page: the panel was higher with music than without |
 
 ## Notifications (24 December)
 Learned from 53 other shells and the specification (1.3). One at a time, out of the clock; everything else waits or is in the list.

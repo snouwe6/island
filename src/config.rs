@@ -6,6 +6,7 @@
 //! To add a setting: add the field, its default, a line in `config/default.toml`, and a check in
 //! `Config::problems` if some values make no sense.
 
+use crate::page::Page;
 use serde::Deserialize;
 use std::{env, fs, path::PathBuf};
 
@@ -136,6 +137,7 @@ pub struct Panel {
     pub height: f64,
     pub corner: f64,
     pub pages: bool,
+    pub tabs: Vec<Page>,
     /// How full the battery is, top right.
     pub battery: bool,
 }
@@ -301,7 +303,14 @@ impl Default for Clock {
 
 impl Default for Panel {
     fn default() -> Self {
-        Panel { width: 520.0, height: 436.0, corner: 28.0, pages: true, battery: true }
+        Panel {
+            width: 520.0,
+            height: 448.0,
+            corner: 28.0,
+            pages: true,
+            tabs: Page::ALL.to_vec(),
+            battery: true,
+        }
     }
 }
 
@@ -426,7 +435,7 @@ impl Config {
             ("clock.height", self.clock.height, 20.0, 100.0),
             ("clock.top", self.clock.top, 0.0, 400.0),
             ("panel.width", self.panel.width, 320.0, 1400.0),
-            ("panel.height", self.panel.height, 280.0, 1000.0),
+            ("panel.height", self.panel.height, 288.0, 1000.0),
             ("panel.corner", self.panel.corner, 0.0, 100.0),
             ("apps.columns", self.apps.columns as f64, 1.0, 16.0),
             ("colours.background_tint", self.colours.background_tint, 0.0, 1.0),

@@ -102,14 +102,9 @@ impl App {
             "music" => return self.call_music(rest),
             "notifications" => return self.call_notices(rest),
             "page" => {
-                let page = match rest {
-                    "programs" => Page::Programs,
-                    "wifi" => Page::Network,
-                    "bluetooth" => Page::Bluetooth,
-                    "sound" => Page::Sound,
-                    "messages" => Page::Messages,
-                    _ => return Err("takes programs, wifi, bluetooth, sound or messages".into()),
-                };
+                let names = Page::ALL.map(|p| p.names().0);
+                let page = Page::ALL.into_iter().find(|p| p.names().0 == rest);
+                let page = page.ok_or_else(|| format!("takes one of {}", names.join(", ")))?;
                 self.show(true, None);
                 self.turn_to(page);
             }
@@ -179,6 +174,7 @@ impl App {
             "place": self.place.names().0,
             "keyboard": self.input.focused,
             "page": format!("{:?}", self.page).to_lowercase(),
+            "tabs": self.tabs().iter().map(|p| format!("{p:?}").to_lowercase()).collect::<Vec<_>>(),
             // Never a password.
             "query": if self.asking.is_some() { "" } else { &self.picker.query },
             "asking": self.asking.as_ref().map(|a| &a.name),

@@ -25,7 +25,8 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `finger.py` | a finger on the touchscreen: tap, pull and push, the list, bars, songs, taken away by the compositor |
 | `network.py` | Wi-Fi: rows, twins, joining, a wrong password, scanning only while somebody looks. python-dbusmock plays NetworkManager |
 | `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question. `devices.py` plays BlueZ |
-| `pages.py` | both pages, used by a person: joining, passwords, pairing, trouble, news while choosing, with a finger |
+| `tabs.py` | every way to another page, that the panel stays as it is, the page Settings, and choosing the tabs |
+| `pages.py` | networks and Bluetooth, used by a person: joining, passwords, pairing, trouble, news while choosing, with a finger |
 | `scripts.py` | emoji, Japanese, Arabic and others, letters that nobody has, no fontconfig. The fonts come with `nix-shell` |
 | `session.py` | lock, sleep, restart: asking twice, held keys, a lock that nobody answers, programs in the way. `logind.py` plays logind and only writes down what it hears |
 | `timer.py` | timers: typing one, the line under the clock, the seconds on the panel, the message at the end, pausing, and a restarted island |

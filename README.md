@@ -27,17 +27,18 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | find a program | type a few letters |
 | choose | arrows, Tab, Page Up and Down, the pointer, or two fingers |
 | start it | Enter or a click |
-| switch between list and icons | Ctrl+I, or the word at the bottom right |
-| colour the icons like the wallpaper | Ctrl+T, or the word Tint |
-| choose where the clock stays | Ctrl+P, or the words beside Tint: it follows the window in use, visits new windows, or stays at the top |
+| go to another page | click its tab at the bottom, Ctrl+Tab, Ctrl+1 to 9, or swipe over the tabs |
+| switch between list and icons | the tab Settings, or Ctrl+I |
+| colour the icons like the wallpaper | the tab Settings, or Ctrl+T |
+| choose where the clock stays | the tab Settings, or Ctrl+P: it follows the window in use, visits new windows, or stays at the top |
 | change the volume | two fingers over the clock |
 | set volume or brightness | drag the bar that shows when they change |
 | another song | two fingers sideways over the clock while music plays |
-| join a network, connect a headset | the words Wi-Fi and Bluetooth at the bottom, or Ctrl+N and Ctrl+B |
-| choose where the sound comes out | the word Sound at the bottom, or Ctrl+S |
+| join a network, connect a headset | the tabs Wi-Fi and Bluetooth, or Ctrl+N and Ctrl+B |
+| choose where the sound comes out | the tab Sound, or Ctrl+S |
 | lock, sleep, restart | type it |
 | set a timer | type `10 min` or `tea 4 min` |
-| pause, jump in a song | the player on the open panel |
+| pause, jump in a song | the player on the tab Sound |
 | go to the program that plays | click the cover or the song's name, or Ctrl+O |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
 

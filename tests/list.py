@@ -8,7 +8,7 @@ from helpers import *
 
 PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
 LEFT, TOP = 720 - 260, 6
-BELL, DOT = (LEFT + 394, TOP + 36), (720 - 42 + 75, TOP + 16)
+BELL, DOT = (int(tab("messages")[0]), int(tab("messages")[1]) - 8), (720 - 42 + 75, TOP + 16)
 ROW = lambda n: (LEFT + 150, TOP + 146 + 40 * n + 18)
 start_bus()
 from sender import *  # noqa: E402  (it needs the bus)
@@ -92,9 +92,9 @@ time.sleep(0.4)
 check("it opens the list", state()["page"] == "messages" and state()["open"] == 1, state()["page"])
 check("which says there is nothing", state()["found"] == ["Do not disturb", "No messages"], state()["found"])
 picture("empty")
-click(*BELL)
+click(*tab("programs"))
 time.sleep(0.3)
-check("and it is the way back", state()["page"] == "programs", state()["page"])
+check("the first tab is the way back", state()["page"] == "programs", state()["page"])
 point(200, 700)
 leave()
 
@@ -192,7 +192,7 @@ scroll(4, 40)
 time.sleep(0.4)
 check("the list scrolls", state()["chosen"] > 3 and len(now()["kept"]) == 12, state()["chosen"])
 picture("many")
-click(LEFT + 520 - 50, TOP + 408)
+click(LEFT + 520 - 50, TOP + 111)
 time.sleep(0.2)
 check("Clear all", now()["kept"] == [] and state()["found"] == ["Do not disturb", "No messages"], state()["found"])
 point(720, TOP + 60)  # still on the panel: the window beside it would take the keyboard

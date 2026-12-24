@@ -63,6 +63,8 @@ pub struct Motion {
     pub cover: Spring,
     /// The pressed button of the player gives way.
     pub press: Spring,
+    /// The light behind the open tab, in tabs.
+    pub tab: Spring,
 }
 
 impl Motion {
@@ -89,11 +91,12 @@ impl Motion {
             marks: Spring::new(0.0, 0.01),
             cover: Spring::new(1.0, 0.004),
             press: Spring::new(0.0, 0.004),
+            tab: Spring::new(0.0, 0.002),
         }
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 20] {
+    fn all(&self) -> [&Spring; 21] {
         [
             &self.open,
             &self.x,
@@ -115,11 +118,12 @@ impl Motion {
             &self.marks,
             &self.cover,
             &self.press,
+            &self.tab,
         ]
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 20] = [
+        let all: [&mut Spring; 21] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -140,6 +144,7 @@ impl Motion {
             &mut self.marks,
             &mut self.cover,
             &mut self.press,
+            &mut self.tab,
         ];
         all.into_iter().for_each(|s| s.tick(now));
     }

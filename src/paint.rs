@@ -304,6 +304,28 @@ impl Canvas<'_> {
             self.line(line, 1.7 * u, c, a);
         }
     }
+    /// Four rounded squares, for all programs.
+    pub fn squares(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let (side, gap) = (size * 0.38, size * 0.12);
+        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let from = |at: f64, way: f64| if way < 0.0 { at - gap / 2.0 - side } else { at + gap / 2.0 };
+            self.body(from(x, dx), from(middle, dy), side, side, side * 0.3, c, a);
+        }
+    }
+    /// Two lines with a knob on each, for settings.
+    pub fn sliders(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        for (dy, knob) in [(-3.6, 2.8), (3.6, -2.8)] {
+            let y = middle + dy * u;
+            // The line stops at the knob, which is a ring.
+            for (from, to) in [(-7.0, knob - 2.6), (knob + 2.6, 7.0)] {
+                self.body(x + from * u, y - 0.75 * u, (to - from) * u, 1.5 * u, 0.75 * u, c, a);
+            }
+            let mut ring = PathBuilder::new();
+            ring.push_circle((x + knob * u) as f32, y as f32, (2.4 * u) as f32);
+            self.line(ring, 1.5 * u, c, a);
+        }
+    }
     /// A plug on its cable.
     pub fn plug(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

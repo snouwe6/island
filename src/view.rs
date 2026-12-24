@@ -11,12 +11,10 @@ use crate::apps::App;
 use crate::bars::{BARS, Levels};
 use crate::card::{self, Card, Part};
 use crate::clock::Now;
-use crate::config::{Place, Shown};
+use crate::config::Shown;
 use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
-use crate::layout::{
-    Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PAGE, PLAYER_HEIGHT, SOUND, Switch, Touch,
-};
+use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PLAYER_HEIGHT, Touch};
 use crate::message::{Kind, Tone};
 use crate::motion::{Motion, music_room};
 use crate::outputs::Look;
@@ -48,14 +46,15 @@ pub struct View<'a> {
     /// The text of the search field, and what it says while it is empty.
     pub field: &'a str,
     pub hint: &'a str,
-    /// Show the words for the pages.
-    pub pages: bool,
+    /// One alone is not shown.
+    pub tabs: &'a [Page],
+    /// The words "Clear all" are there.
+    pub clears: bool,
     pub tinted: bool,
-    pub place: Place,
     /// Settings of the same names.
     pub names: bool,
     pub icons_in_list: bool,
-    /// Shown in the footer.
+    /// Shown in the place of the tabs' names.
     pub trouble: Option<&'a str>,
     /// What is shown for a moment: how full it is, and how it should look.
     pub message: Option<(Kind, (f64, Tone))>,
@@ -65,7 +64,7 @@ pub struct View<'a> {
     pub pointed: Option<Part>,
     /// Something came that you could not see.
     pub dot: bool,
-    /// The bell on the panel. None: notifications are switched off.
+    /// The bell on its tab. None: notifications are switched off.
     pub bell: Option<Bell>,
     /// Pictures that came with notifications, at the size of an icon in a list.
     pub pictures: &'a HashMap<u32, Pixmap>,
@@ -315,11 +314,7 @@ fn music(c: &mut Canvas, v: &View, s: Shape, k: f64) {
     let side = mix(COVER[0], COVER[1], if on_panel.is_some() { k } else { 0.0 });
     let from = (s.x + (MUSIC - COVER[0]) / 2.0 + 4.0, s.y + (bar - COVER[0]) / 2.0);
     let (x, y) = match on_panel {
-        Some((x, y)) => {
-            // Down with the lower edge.
-            let below = v.layout.panel.1 - y;
-            (mix(from.0, s.x + x, k), mix(from.1, s.y + s.height - below, k))
-        }
+        Some((x, y)) => (mix(from.0, s.x + x, k), mix(from.1, s.y + y, k)),
         None => from,
     };
     let grown = v.motion.cover.value.clamp(0.0, 1.2);
@@ -531,7 +526,7 @@ impl Panel<'_, '_> {
             self.text("Nothing by that name", EDGE, y + 9.0, 15.0, self.v.theme.dim);
         }
         self.player();
-        self.footer();
+        self.tabs();
     }
 
     /// Text at a place on the panel.
@@ -553,16 +548,6 @@ impl Panel<'_, '_> {
     fn header(&mut self) {
         let (now, theme) = (self.v.now, self.v.theme);
         let (first, second) = (27.0 - self.v.layout.lift, 47.0 - self.v.layout.lift);
-        if let Some(bell) = self.v.bell {
-            let (x, middle) = self.v.layout.bell();
-            let ink = if self.v.page == Page::Messages { theme.accent } else { theme.dim };
-            let (x, middle) = (self.right - self.v.layout.panel.0 + x, self.y + middle);
-            self.c.bell(x, middle, 16.0, bell.quiet, ink, self.alpha);
-            if bell.new {
-                self.c.dot(x + 6.0, middle - 6.0, 4.5, theme.background, self.alpha);
-                self.c.dot(x + 6.0, middle - 6.0, 3.0, theme.accent, self.alpha);
-            }
-        }
         let Some((full, tone)) = self.v.power else {
             self.text_right(now.day, EDGE, first, 15.0, theme.ink);
             return self.text_right(&now.date, EDGE, second, 13.0, theme.dim);
@@ -637,6 +622,7 @@ impl Panel<'_, '_> {
         } else {
             self.text(query, EDGE, top + 12.0, 16.0, theme.ink);
         }
+        self.beside_field();
         let caret = EDGE + self.v.motion.caret.value.max(0.0);
         if self.fits(caret + EDGE, top + 34.0) {
             self.c.flat(self.x + caret, self.y + top + 13.0, 2.0, 20.0, theme.accent, self.alpha);
@@ -864,14 +850,18 @@ impl Panel<'_, '_> {
     fn player(&mut self) {
         let Some(place) = self.v.layout.player else { return };
         let theme = self.v.theme;
-        // It hangs on the panel's lower edge and comes down with it.
-        let up = self.v.layout.panel.1 - (self.clip.bottom + 2.0 - self.y);
-        let top = place.top - up;
+        let top = place.top;
+        if !self.fits(0.0, top + PLAYER_HEIGHT) {
+            return;
+        }
         let width = self.right - self.x - 2.0 * GAP;
         let (corner, alpha) = (self.inner_corner(), self.alpha);
         self.c.body(self.x + GAP, self.y + top, width, PLAYER_HEIGHT, corner, theme.field, alpha);
         let (left, right) = place.text;
         let Some(song) = &self.v.music else {
+            let (x, y) = place.cover();
+            let middle = (self.x + x + COVER[1] / 2.0, self.y + y + COVER[1] / 2.0);
+            self.c.note(middle.0, middle.1, COVER[1] * 0.4, theme.dim, alpha);
             return self.text("Nothing plays", left, top + 28.0, 15.0, theme.dim);
         };
         let player = song.player;
@@ -887,7 +877,7 @@ impl Panel<'_, '_> {
         self.text(&title, left, top + 8.0, 15.0, theme.ink);
         self.text(&lower, left, top + 28.0, 13.0, colour);
 
-        let middle = place.bar() - up;
+        let middle = place.bar();
         match (place.song, song.progress, player.length) {
             (Some((from, to)), Some((part, seconds)), Some(length)) => {
                 const THICK: f64 = 4.0;
@@ -942,59 +932,92 @@ impl Panel<'_, '_> {
         }
     }
 
-    fn footer(&mut self) {
+    /// At the right end of the field: what a second Enter does, the name of an icon that shows none, or the
+    /// words that clear the messages.
+    fn beside_field(&mut self) {
         let v = self.v;
-        let y = v.layout.footer();
-        if v.page != Page::Programs {
-            let room = v.layout.panel.0 - 2.0 * EDGE;
-            let (text, colour) = v.trouble.map_or(("Back", v.theme.dim), |t| (t, v.theme.alarm));
-            let text = self.words.shorten(text, 12.0, room, self.c.scale);
-            if v.trouble.is_none() && v.rows.iter().any(|r| matches!(r.sign, Sign::Message(..))) {
-                self.text_right("Clear all", EDGE, y, 12.0, v.theme.dim);
-            }
-            return self.text(&text, EDGE, y, 12.0, colour);
-        }
-        let from_right = |s: Switch| v.layout.panel.0 - v.layout.switch_end(s);
-        self.text_right(
-            if v.grid { "List" } else { "Icons" },
-            from_right(Switch::View),
-            y,
-            12.0,
-            v.theme.dim,
-        );
-        if v.grid || v.icons_in_list {
-            // Brighter while the tint is on.
-            let colour = if v.tinted { v.theme.ink } else { v.theme.dim };
-            self.text_right("Tint", from_right(Switch::Tint), y, 12.0, colour);
-        }
-        // A message about trouble needs the room more.
-        let mut last = Switch::Tint;
-        if v.trouble.is_none() {
-            last = Switch::Place;
-            self.text_right(v.place.names().1, from_right(last), y, 12.0, v.theme.dim);
-        }
-        let room = v.layout.footer_room(last);
-        if room < 40.0 {
-            return; // a very narrow panel
-        }
-        if v.pages && room > 2.0 * PAGE + 14.0 {
-            self.text("Wi-Fi", EDGE, y, 12.0, v.theme.dim);
-            if v.layout.has_sound_word() {
-                self.text("Sound", EDGE + SOUND, y, 12.0, v.theme.dim);
-            }
-            return self.text("Bluetooth", EDGE + PAGE, y, 12.0, v.theme.dim);
-        }
-        let again;
-        let (text, colour) = match (v.trouble, v.picker.chosen_app()) {
-            (Some(trouble), _) => (trouble, v.theme.alarm),
-            // Without names under the icons, the chosen one's name is here.
-            (None, Some(app)) if v.grid && !v.names => {
-                again = self.press(app).unwrap_or(app.name.clone());
-                (again.as_str(), v.theme.ink)
-            }
-            _ => ("Esc to go back", v.theme.dim),
+        let app = v.picker.chosen_app().filter(|_| v.grid && !v.names);
+        let again = app.and_then(|app| self.press(app));
+        let (text, colour) = match app {
+            _ if v.clears => ("Clear all".to_string(), v.theme.dim),
+            Some(app) => (again.unwrap_or(app.name.clone()), v.theme.ink),
+            None => return,
         };
-        let text = self.words.shorten(text, 12.0, room, self.c.scale);
-        self.text(&text, EDGE, y, 12.0, colour);
+        let typed = self.words.width(v.field, 16.0, self.c.scale);
+        let room = v.layout.panel.0 - 2.0 * EDGE - typed.max(70.0) - 24.0;
+        if room > 40.0 {
+            let text = self.words.shorten(&text, 13.0, room, self.c.scale);
+            self.text_right(&text, EDGE, FIELD.0 + 14.0, 13.0, colour);
+        }
+    }
+
+    /// One sign and one name for each page. They hang on the panel's lower edge and come down with it.
+    fn tabs(&mut self) {
+        let v = self.v;
+        let up = v.layout.panel.1 - (self.clip.bottom + 2.0 - self.y);
+        let whole = self.alpha;
+        // Not over the programs, which they pass while the panel grows.
+        self.alpha *= ((v.motion.open.value - 0.75) / 0.25).clamp(0.0, 1.0);
+        if self.alpha > 0.0 && v.tabs.len() > 1 {
+            let count = v.tabs.len();
+            if v.tabs.contains(&v.page) {
+                let (x, y, width, height) = v.layout.tab(v.motion.tab.value, count);
+                let corner = self.inner_corner();
+                self.c.body(self.x + x, self.y + y - up, width, height, corner, v.theme.field, self.alpha);
+            }
+            // All names or none: a row with gaps looks broken.
+            let (_, _, width, _) = v.layout.tab(0.0, count);
+            let widest = |words: &mut Words, scale| {
+                v.tabs.iter().map(|p| words.width(p.names().1, NAME, scale)).fold(0.0, f64::max)
+            };
+            let names = v.trouble.is_none() && widest(self.words, self.c.scale) <= width - 4.0;
+            for (n, page) in v.tabs.iter().enumerate() {
+                let (x, y, width, height) = v.layout.tab(n as f64, count);
+                let (middle, y) = (x + width / 2.0, y - up);
+                let open = *page == v.page;
+                let ink = if open { v.theme.accent } else { v.theme.dim };
+                let row = if names || v.trouble.is_some() { 15.0 } else { height / 2.0 };
+                self.tab_sign(*page, self.x + middle, self.y + y + row, ink);
+                if names {
+                    let name = page.names().1;
+                    let left = middle - self.words.width(name, NAME, self.c.scale) / 2.0;
+                    let ink = if open { v.theme.ink } else { v.theme.dim };
+                    self.text(name, left, y + 25.0, NAME, ink);
+                }
+            }
+        }
+        if let Some(trouble) = v.trouble {
+            let (_, y, _, height) = v.layout.tab(0.0, 1);
+            let y = y - up + if v.tabs.len() > 1 { 26.0 } else { height / 2.0 - 8.0 };
+            let trouble = self.words.shorten(trouble, 12.0, v.layout.panel.0 - 2.0 * EDGE, self.c.scale);
+            self.text(&trouble, EDGE, y, 12.0, v.theme.alarm);
+        }
+        self.alpha = whole;
+    }
+
+    /// The sign of a page around this place of the screen.
+    fn tab_sign(&mut self, page: Page, x: f64, middle: f64, ink: Rgb) {
+        const SIZE: f64 = 17.0;
+        let (left, alpha) = (x - SIZE / 2.0, self.alpha);
+        match page {
+            Page::Programs => self.c.squares(x, middle, SIZE, ink, alpha),
+            Page::Sound => self.c.speaker(left, middle, SIZE, Some(1.0), ink, alpha),
+            Page::Network => self.c.waves(left, middle, SIZE, 3, ink, alpha),
+            Page::Bluetooth => self.c.rune(left, middle, SIZE, ink, alpha),
+            Page::Messages => {
+                let bell = self.v.bell;
+                self.c.bell(x, middle, SIZE - 1.0, bell.is_some_and(|b| b.quiet), ink, alpha);
+                if bell.is_some_and(|b| b.new) {
+                    let behind =
+                        if self.v.page == page { self.v.theme.field } else { self.v.theme.background };
+                    self.c.dot(x + 6.0, middle - 6.0, 4.5, behind, alpha);
+                    self.c.dot(x + 6.0, middle - 6.0, 3.0, self.v.theme.accent, alpha);
+                }
+            }
+            Page::Settings => self.c.sliders(x, middle, SIZE, ink, alpha),
+        }
     }
 }
+
+/// Size of the names on the tabs.
+const NAME: f64 = 12.0;

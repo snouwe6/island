@@ -65,10 +65,10 @@ island("apps", "icons")
 island("open")
 time.sleep(0.6)
 picture("programs")
-click(LEFT + 44, TOP + 408)
-check("the word opens the page", until(lambda s: s["page"] == "network" and s["found"][:3] == ["Wi-Fi", "Home", "Cafe One"]),
+click(*tab("wifi"))
+check("the tab opens the page", until(lambda s: s["page"] == "network" and s["found"][:3] == ["Wi-Fi", "Home", "Cafe One"]),
       state()["found"])
-check("the panel stays as it is", (state()["height"], state()["open"]) == (436, 1), state()["height"])
+check("the panel stays as it is", (state()["height"], state()["open"]) == (448, 1), state()["height"])
 picture("networks")
 scan = lambda: len(bus.get_object(NM, card).GetMethodCalls("RequestScan", dbus_interface=MOCK))
 check("it looks around", scan() >= 1)
@@ -138,14 +138,14 @@ check("escape goes back to the programs", state()["page"] == "programs" and stat
 
 # With a finger.
 tap = lambda x, y: [island("touch", *w.split()) for w in (f"d {x} {y} 1", f"m {x + 2} {y + 3} 1.05", "u 1.1")]
-tap(LEFT + 44, TOP + 408)
+tap(*map(int, tab("wifi")))
 check("a tap opens it too", until(lambda s: s["page"] == "network"))
 time.sleep(0.4)
 tap(LEFT + 200, TOP + 146 + 18)
 check("a tap turns the radio off", until(lambda s: s["found"] == ["Wi-Fi"]), state()["found"])
 picture("off")
-tap(LEFT + 44, TOP + 408)
-check("a tap on Back goes back", until(lambda s: s["page"] == "programs"))
+tap(*map(int, tab("programs")))
+check("a tap on the first tab goes back", until(lambda s: s["page"] == "programs"))
 frames = state()
 for _ in range(4):
     island("page", "bluetooth")

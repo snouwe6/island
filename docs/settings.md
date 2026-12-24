@@ -4,7 +4,7 @@ The settings are in `~/.config/island/config.toml`. [config/default.toml](../con
 
 - **You only need the lines you change.** An empty or missing file means all defaults.
 - **Saving is enough.** The island notices and follows without a restart.
-- **A mistake is harmless.** The last good settings stay, and the bottom of the panel says which line is wrong. `island config check` says it in the terminal.
+- **A mistake is harmless.** The last good settings stay, and the panel says which line is wrong, under the tabs. `island config check` says it in the terminal.
 
 `island` here is `target/release/island`. For another settings file, set `$ISLAND_CONFIG`.
 
@@ -168,7 +168,7 @@ While something plays, a small cover and four moving bars stand beside the time.
 
 ## Notifications
 
-What other programs have to say grows out of the clock, one at a time, and goes back into it. Everything is kept in a list on the panel, behind the bell.
+What other programs have to say grows out of the clock, one at a time, and goes back into it. Everything is kept in a list on the tab Messages.
 
 **Taking over.** Only one program can receive notifications. While another one does, such as a shell you still use, the island waits in line and takes over when that one stops. In Noctalia it is `enable_daemon = false` under `[notification]`.
 
@@ -178,9 +178,9 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 | answer | click a button |
 | put it away | the cross, the right mouse button, or push it up or sideways with a finger or two fingers on the touchpad |
 | read in peace | leave the pointer on it. It stays, for a minute at most |
-| see all of them | the bell on the panel, Ctrl+M, `island msg notifications open`, or pull a message down |
+| see all of them | the tab Messages, which has a dot when there is something new, Ctrl+M, `island msg notifications open`, or pull a message down |
 | put one of the list away | Delete, the right mouse button, or slide it aside |
-| clear the list | the words at the bottom right, or Ctrl+Delete |
+| clear the list | "Clear all" in the search field, or Ctrl+Delete |
 | have peace | "Do not disturb", the first row of the list: for an hour, until you switch it off, or off. Or `island msg notifications quiet 30` for minutes, `quiet on`, `quiet off` |
 
 - A message waits until you have not typed or moved the pointer for `pause` seconds, but not longer than 8. Questions and urgent ones come at once.
@@ -252,30 +252,44 @@ While a program uses the microphone or a camera, or gets to see the screen, the 
 
 There is no keyboard on the screen yet, so searching needs a real one. On a device without any keyboard only pushing up shuts the panel.
 
+## Tabs
+
+One page for each thing: programs, sound, networks, Bluetooth, messages, and what you may want to change.
+
+```toml
+[panel]
+tabs = ["programs", "sound", "wifi", "bluetooth", "messages", "settings"]
+```
+
+- Leave out what you do not need, and put them in your own order. The programs are always there.
+- A page without a tab still opens with its key or `island msg page wifi`.
+- `pages = false` takes the whole row away.
+- Click or tap one, swipe over them, Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+1 to Ctrl+9. Escape goes back to the programs.
+- On a narrow panel only the signs show.
+
 ## Network and Bluetooth
 
-The words Wi-Fi and Bluetooth at the bottom of the panel open a page: the networks around, or your devices. A page is a list like the programs, so arrows, typing, two fingers, the pointer and a finger work the same.
+The tabs Wi-Fi and Bluetooth open a page each: the networks around, or your devices. A page is a list like the programs, so arrows, typing, two fingers, the pointer and a finger work the same.
 
 | To | Do |
 |---|---|
-| open a page | click its word, Ctrl+N for networks, Ctrl+B for Bluetooth, or `island msg page wifi` |
+| open a page | click its tab, Ctrl+N for networks, Ctrl+B for Bluetooth, or `island msg page wifi` |
 | turn the radio on or off | Enter on the first row |
 | join or leave, connect or disconnect | Enter on the row |
 | give a password | type it when the field asks, then Enter. It shows as dots |
 | pair a new device | Enter on it, and compare the number with the one on the device |
-| go back | Escape, or the word Back |
+| go back | Escape, or the first tab |
 
 - Networks and new devices are only searched for while their page is open.
 - A password goes straight to NetworkManager. The island does not keep it, and `island msg state` does not tell it. Closing the panel forgets what was typed.
 - An open network with the name of one you know with a password is shown as another one, and is never joined by itself.
 - Company networks (802.1X) and hidden ones have to be set up elsewhere once; then they can be joined here.
-- `pages = false` under `[panel]` takes the words away. Keys and functions still work.
 
 They need NetworkManager and BlueZ. Everything is also a function, for scripts: `island msg wifi` and `island msg bluetooth` say how it is, and `island msg help` lists the rest. `island msg wifi password` asks for the password, because the words of a command can be read by everybody on the computer.
 
 ## Where the sound comes out
 
-The word Sound at the bottom of the panel, Ctrl+S or `island msg page sound` lists what is connected. Enter, a click or a tap chooses, and what plays moves along. The page stays open, so you can try another.
+The tab Sound, Ctrl+S or `island msg page sound` lists what is connected. Enter, a click or a tap chooses, and what plays moves along. The page stays open, so you can try another.
 
 - Empty sockets are left out. A screen has its own name, if it tells it.
 - A Bluetooth headset says how full it is, if it tells BlueZ.

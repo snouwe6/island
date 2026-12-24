@@ -2,12 +2,14 @@
 //! panel. What players do is heard in `players.rs`, covers are made in `cover.rs`, and the bars listen
 //! in `bars.rs`.
 
+use std::cell::RefCell;
 use std::time::Instant;
 
 use crate::app::App;
 use crate::bars::{Bars, Levels};
 use crate::cover::Covers;
 use crate::layout::{COVER, Touch};
+use crate::page::Page;
 use crate::players::{Player, Players, Wish};
 use crate::view::in_pixels;
 use crate::{apps, umbriel, whose};
@@ -66,6 +68,8 @@ pub struct Music {
     pub pressed: Option<Touch>,
     /// The pointer is on the song's name or its cover.
     pub pointed: bool,
+    /// The desktop file a player named last, and its program.
+    starts: RefCell<Option<(String, Option<apps::App>)>>,
     sideways: Sideways,
     /// Read the players again at this moment.
     look: f64,
@@ -246,14 +250,18 @@ impl App {
         next
     }
 
-    /// Room for the player on the panel, decided while it is closed: an open panel must not move
+    /// The player is on the page Sound, whether something plays or not: an open panel must not move
     /// under the pointer.
     pub fn arrange_player(&mut self) {
-        if self.motion.open.value < 0.05 {
-            self.layout.show_player(self.config.music.panel && self.music.player.is_some());
-            if let Some(players) = &self.music.players {
-                players.look(); // for where the song really is
-            }
+        self.music.starts.take(); // something may have been installed
+        self.layout.show_player(self.config.music.panel && self.page == Page::Sound);
+        self.ask_player();
+    }
+
+    /// Where the song really is.
+    pub fn ask_player(&self) {
+        if let Some(players) = &self.music.players {
+            players.look();
         }
     }
 
@@ -365,16 +373,26 @@ impl App {
         if program.can_raise {
             return Some(Way::Raise);
         }
-        let app = self.picker.apps.iter().find(|a| !program.entry.is_empty() && a.id == program.entry)?;
-        Some(Way::Start(app.clone()))
+        self.program_to_start(&program.entry).map(Way::Start)
+    }
+
+    /// The program with this desktop file. Asked with every movement of the pointer, so it is remembered
+    /// until the panel opens again.
+    fn program_to_start(&self, entry: &str) -> Option<apps::App> {
+        if entry.is_empty() {
+            return None;
+        }
+        let mut known = self.music.starts.borrow_mut();
+        if known.as_ref().is_none_or(|(name, _)| name != entry) {
+            let app = apps::all().into_iter().find(|a| a.id == entry);
+            *known = Some((entry.to_string(), app));
+        }
+        known.as_ref().and_then(|(_, app)| app.clone())
     }
 
     /// To the program that plays: its window comes forward, also from another workspace, and the island
     /// closes. Players are not asked first: on Wayland most of them cannot come forward by themselves.
     fn go_to_player(&mut self) -> Result<(), String> {
-        if self.picker.apps.is_empty() {
-            self.picker.fill(self.everything(), &self.config.apps.hidden); // the panel was never open
-        }
         match self.way_to_player().ok_or("the player has no window")? {
             Way::Window(id) => umbriel::go_to(&id)?,
             Way::Raise => self.wish(Wish::Raise),
@@ -415,6 +433,9 @@ impl App {
     pub fn scroll_sideways(&mut self, by: f64) {
         if self.scroll_card(by, 0.0) {
             return;
+        }
+        if self.is_open() && self.tab_at(self.pointer()).is_some() {
+            return self.swipe_tabs(by);
         }
         let on_player = !self.is_open() || self.layout.is_player(self.pointer());
         if !self.config.music.swipe || self.music.player.is_none() || !on_player {

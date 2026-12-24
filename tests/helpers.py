@@ -162,6 +162,12 @@ def click(x, y):
     time.sleep(0.1)
 
 
+def tab(name, left=460, top=6):
+    """On the screen: the middle of this tab, on a panel that hangs at the top in the middle."""
+    n = ["programs", "sound", "wifi", "bluetooth", "messages", "settings"].index(name)
+    return left + 16 + 488 / 6 * (n + 0.5), top + 448 - 32
+
+
 def scroll(by, times, sideways=False):
     """Two fingers, in small movements like a touchpad's."""
     for _ in range(times):

@@ -5,9 +5,10 @@
 //!                        Wed 23 December
 //!   [ Search                            ]    FIELD
 //!   program   program   program   program    places: a list or a grid
-//!   cover   song   ◀ ▶ ▶                    player, while there is music
-//!   Esc to go back   Place   Tint   Icons    footer
+//!   Apps   Sound   Wi-Fi   Bluetooth         tabs: one thing per page
 //! ```
+//!
+//! On the page Sound the player is above the places.
 
 use crate::config::{Config, Shown};
 
@@ -19,21 +20,17 @@ pub const EDGE: f64 = 28.0;
 pub const FIELD: (f64, f64) = (88.0, 46.0);
 /// Where the programs begin.
 const PLACES_TOP: f64 = 146.0;
-/// Height of the footer below them.
-const FOOTER: f64 = 50.0;
+/// Height of the tabs with the space around them, and of the tabs alone.
+const FOOTER: f64 = 62.0;
+const TABS: f64 = 46.0;
+/// Between the tabs and the panel's lower edge.
+const BELOW_TABS: f64 = 9.0;
+/// Room for a word at the right end of the search field.
+const BESIDE_FIELD: f64 = 70.0;
 /// How much wider the clock gets under the pointer, to show the date.
 const DATE_WIDTH: f64 = 100.0;
 /// Room around the panel for bounces.
 const ROOM: (f64, f64) = (104.0, 80.0);
-/// Width of a word that can be clicked in the footer.
-const SWITCH: f64 = 56.0;
-/// The one that says where the island stays is longer.
-const PLACE_SWITCH: f64 = 124.0;
-/// From the start of one word for a page to the next, at the left.
-pub const PAGE: f64 = 56.0;
-/// The third word stands here, as the second one is long.
-pub const SOUND: f64 = 130.0;
-
 /// Size of the closed island while it shows a message: stretched, and as a card below the clock.
 const STRETCHED: f64 = 280.0;
 const CARD: (f64, f64) = (240.0, 44.0);
@@ -62,9 +59,9 @@ pub const MOST_USERS: usize = 3;
 pub const COVER: [f64; 2] = [20.0, 56.0];
 /// How much wider the closed island gets on each side for the cover and for the bars.
 pub const MUSIC: f64 = 26.0;
-/// How much higher the panel gets for the player, and the player's own height.
-const PLAYER: f64 = 84.0;
-pub const PLAYER_HEIGHT: f64 = 76.0;
+/// How much room the player takes from the places, and the player's own height.
+const PLAYER: f64 = 80.0;
+pub const PLAYER_HEIGHT: f64 = 74.0;
 /// Between the player's edge and its cover, all round.
 const COVER_GAP: f64 = 10.0;
 /// Width of one of the player's three buttons.
@@ -147,25 +144,14 @@ pub enum Spot {
 /// Places for programs: `columns` beside and `rows` below each other. A list has one column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Places {
+    /// Where the first row begins.
+    pub top: f64,
     pub columns: usize,
     pub rows: usize,
     pub width: f64,
     pub height: f64,
     /// Finger travel worth one row.
     pub scroll: f64,
-}
-
-/// The words in the footer that change something.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Switch {
-    View,
-    Tint,
-    /// Where the closed island stays.
-    Place,
-    /// These open a page; on a page both are the way back.
-    Network,
-    Bluetooth,
-    Sound,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,7 +170,7 @@ pub struct Layout {
     /// Its width when the message is beside the time.
     beside: f64,
     pub style: Shown,
-    /// None: no music, or it is not wanted there.
+    /// Only on the page Sound, where it always has its place: music that begins moves nothing.
     pub player: Option<Player>,
     /// How far the time and what is beside it have gone up on the panel.
     pub lift: f64,
@@ -197,6 +183,7 @@ impl Layout {
         let (width, height) = (config.panel.width, config.panel.height);
         let (inside, tall) = (width - 2.0 * GAP, height - PLACES_TOP - FOOTER);
         let places = |columns: usize, height: f64, scroll: f64| Places {
+            top: PLACES_TOP,
             columns,
             rows: (tall / height).floor().max(1.0) as usize,
             width: inside / columns as f64,
@@ -210,7 +197,7 @@ impl Layout {
             top: config.clock.top,
             panel: (width, height),
             corner: config.panel.corner,
-            sheet: (width + ROOM.0, height + ROOM.1 + if config.music.panel { PLAYER } else { 0.0 }),
+            sheet: (width + ROOM.0, height + ROOM.1),
             player: None,
             lift: 0.0,
             message: match config.messages.style {
@@ -227,19 +214,17 @@ impl Layout {
         }
     }
 
-    /// Make room on the panel for the player, or take it back. It goes below the programs, so
-    /// everything else stays where it was.
+    /// Put the player above the places, or take it away. The panel itself never changes. A very low
+    /// panel has only room for the list.
     pub fn show_player(&mut self, yes: bool) {
-        if yes == self.player.is_some() {
-            return;
-        }
-        self.panel.1 += if yes { PLAYER } else { -PLAYER };
+        let room = self.panel.1 - PLACES_TOP - FOOTER - PLAYER;
+        let yes = yes && room >= self.list.height;
         self.player = yes.then(|| {
             let left = GAP + 2.0 * COVER_GAP + COVER[1];
             let right = self.panel.0 - GAP - 8.0 - 3.0 * BUTTON;
             let song = (left + MINUTES, right - MINUTES);
             Player {
-                top: self.panel.1 - FOOTER - PLAYER + 4.0,
+                top: PLACES_TOP,
                 text: (left, right - 6.0),
                 song: (song.1 - song.0 >= SHORTEST).then_some((song.0, song.1 - 6.0)),
                 first: right + BUTTON / 2.0,
@@ -277,7 +262,15 @@ impl Layout {
     }
 
     pub fn places(&self, icons: bool) -> Places {
-        if icons { self.grid } else { self.list }
+        match (icons, self.player) {
+            (true, _) => self.grid,
+            (false, None) => self.list,
+            (false, Some(_)) => {
+                let all = self.list.rows as f64 * self.list.height;
+                let rows = ((all - PLAYER) / self.list.height).floor().max(1.0) as usize;
+                Places { top: PLACES_TOP + PLAYER, rows, ..self.list }
+            }
+        }
     }
 
     /// Width of the closed island with a message in the clock's place (0), beside the time (1), or on
@@ -317,16 +310,6 @@ impl Layout {
             x if x <= bar.x + bar.width + 6.0 => Spot::Bar(self.along(x, width, open)),
             _ => Spot::Beside,
         })
-    }
-
-    /// Middle of the bell on the panel: between the message's bar and the battery, above the date.
-    pub fn bell(&self) -> (f64, f64) {
-        (self.panel.0 - EDGE - 98.0, 36.0 - self.lift)
-    }
-
-    pub fn is_bell(&self, (x, y): (f64, f64)) -> bool {
-        let (middle, height) = self.bell();
-        (x - middle).abs() <= 18.0 && (y - height).abs() <= 18.0
     }
 
     /// How much of the closed island's right end belongs to so many marks. Nothing else is drawn there.
@@ -374,79 +357,46 @@ impl Layout {
         })
     }
 
-    /// Top of the footer's text.
-    pub fn footer(&self) -> f64 {
-        self.panel.1 - 34.0
+    /// Left edge, top, width and height of a tab, counted from the first one. All are equally wide, so
+    /// nothing moves when another one is chosen.
+    pub fn tab(&self, place: f64, count: usize) -> (f64, f64, f64, f64) {
+        let width = (self.panel.0 - 2.0 * GAP) / count.max(1) as f64;
+        (GAP + place * width, self.panel.1 - BELOW_TABS - TABS, width, TABS)
+    }
+
+    /// The tab at this point. The space around them belongs to them too.
+    pub fn tab_at(&self, (x, y): (f64, f64), count: usize) -> Option<usize> {
+        let (_, top, width, height) = self.tab(0.0, count);
+        let place = ((x - GAP) / width).floor();
+        let inside = (top - 2.0..top + height + BELOW_TABS).contains(&y);
+        (inside && (0.0..count as f64).contains(&place)).then_some(place as usize)
+    }
+
+    /// The words at the right end of the search field.
+    pub fn is_beside_field(&self, (x, y): (f64, f64)) -> bool {
+        self.is_field((x, y)) && x >= self.panel.0 - EDGE - BESIDE_FIELD
     }
 
     pub fn is_field(&self, (x, y): (f64, f64)) -> bool {
         (GAP..self.panel.0 - GAP).contains(&x) && (FIELD.0..FIELD.0 + FIELD.1).contains(&y)
-    }
-
-    /// The footer word at this point.
-    pub fn switch_at(&self, (x, y): (f64, f64)) -> Option<Switch> {
-        if !(self.footer() - 10.0..self.footer() + 26.0).contains(&y) {
-            return None;
-        }
-        let from_left = x - (EDGE - 10.0);
-        if (0.0..PAGE).contains(&from_left) {
-            return Some(Switch::Network);
-        } else if (PAGE..2.0 * PAGE + 24.0).contains(&from_left) {
-            return Some(Switch::Bluetooth);
-        } else if (2.0 * PAGE + 24.0..SOUND + SWITCH).contains(&from_left) && self.has_sound_word() {
-            return Some(Switch::Sound);
-        }
-        let from_right = self.panel.0 - EDGE + 10.0 - x;
-        if (0.0..SWITCH).contains(&from_right) {
-            Some(Switch::View)
-        } else if (SWITCH..2.0 * SWITCH).contains(&from_right) {
-            Some(Switch::Tint)
-        } else if (2.0 * SWITCH..2.0 * SWITCH + PLACE_SWITCH).contains(&from_right) {
-            Some(Switch::Place)
-        } else {
-            None
-        }
-    }
-
-    /// Right end of a footer word.
-    pub fn switch_end(&self, switch: Switch) -> f64 {
-        let before = match switch {
-            Switch::View => 0.0,
-            Switch::Tint => SWITCH,
-            Switch::Place => 2.0 * SWITCH,
-            // They stand at the left.
-            Switch::Network | Switch::Bluetooth | Switch::Sound => return EDGE,
-        };
-        self.panel.0 - EDGE - before
-    }
-
-    /// A narrow panel has no room for the third word at the left.
-    pub fn has_sound_word(&self) -> bool {
-        self.footer_room(Switch::Place) > SOUND + 40.0
-    }
-
-    /// Room for the text at the left of the footer, beside the last word.
-    pub fn footer_room(&self, last: Switch) -> f64 {
-        let word = if last == Switch::Place { PLACE_SWITCH } else { SWITCH - 16.0 };
-        self.switch_end(last) - word - EDGE
     }
 }
 
 impl Places {
     /// Top left of a place. Both may be fractions while the highlight is on its way.
     pub fn corner(&self, column: f64, row: f64) -> (f64, f64) {
-        (GAP + column * self.width, PLACES_TOP + row * self.height)
+        (GAP + column * self.width, self.top + row * self.height)
     }
 
     /// The place at this point, counted from the first one shown.
     pub fn at(&self, (x, y): (f64, f64)) -> Option<usize> {
-        let (column, row) = (((x - GAP) / self.width).floor(), ((y - PLACES_TOP) / self.height).floor());
+        let (column, row) = (((x - GAP) / self.width).floor(), ((y - self.top) / self.height).floor());
         let inside = (0.0..self.columns as f64).contains(&column) && (0.0..self.rows as f64).contains(&row);
         inside.then_some(row as usize * self.columns + column as usize)
     }
 
     pub fn is_below_top(&self, y: f64) -> bool {
-        y >= PLACES_TOP
+        y >= self.top
     }
 }
 
@@ -470,7 +420,7 @@ mod tests {
 
     #[test]
     fn every_place_finds_itself_in_every_size() {
-        for (width, height, columns) in [(320.0, 280.0, 1), (520.0, 436.0, 5), (1400.0, 1000.0, 16)] {
+        for (width, height, columns) in [(320.0, 288.0, 1), (520.0, 448.0, 5), (1400.0, 1000.0, 16)] {
             let mut config = Config::default();
             (config.panel.width, config.panel.height, config.apps.columns) = (width, height, columns);
             let l = Layout::new(&config);
@@ -478,7 +428,7 @@ mod tests {
                 for n in 0..p.columns * p.rows {
                     let (x, y) = p.corner((n % p.columns) as f64, (n / p.columns) as f64);
                     assert_eq!(p.at((x + p.width / 2.0, y + p.height / 2.0)), Some(n));
-                    assert!(y + p.height <= l.footer());
+                    assert!(y + p.height <= l.tab(0.0, 1).1);
                 }
             }
         }
@@ -508,18 +458,16 @@ mod tests {
     }
 
     #[test]
-    fn the_player_goes_below_and_moves_nothing() {
+    fn the_player_stands_above_the_places_and_the_panel_stays() {
         let before = Layout::new(&Config::default());
         let mut l = before.clone();
         l.show_player(true);
         l.show_player(true);
-        assert_eq!(
-            (l.panel.1, l.sheet, l.places(true)),
-            (before.panel.1 + 84.0, before.sheet, before.places(true))
-        );
-        let p = l.player.unwrap();
-        let lowest = before.places(false).corner(0.0, 6.0).1;
-        assert!(p.top >= lowest && p.top + PLAYER_HEIGHT < l.footer(), "{} {}", p.top, l.footer());
+        assert_eq!((l.panel, l.sheet, l.places(true)), (before.panel, before.sheet, before.places(true)));
+        let (p, places) = (l.player.unwrap(), l.places(false));
+        assert_eq!((places.rows, before.places(false).rows), (4, 6));
+        assert!(p.top + PLAYER_HEIGHT < places.corner(0.0, 0.0).1);
+        assert_eq!((places.at((260.0, p.top + 20.0)), places.at((260.0, places.top + 1.0))), (None, Some(0)));
         for (touch, x) in p.buttons() {
             assert_eq!(l.touch((x, p.top + 38.0)), Some(touch));
         }
@@ -528,28 +476,46 @@ mod tests {
         let to_program = [(60.0, 20.0), (60.0, 60.0), (from + 9.0, 10.0)];
         assert!(to_program.iter().all(|(x, y)| l.touch((*x, p.top + y)) == Some(Touch::Program)));
         assert_eq!((l.touch((from + 9.0, p.top + 46.0)), l.touch((from - 20.0, p.bar()))), (None, None));
-        assert!(l.switch_at((480.0, l.footer() + 6.0)).is_some());
         l.show_player(false);
-        assert_eq!((l.panel, l.touch((400.0, p.top + 38.0))), (before.panel, None));
+        assert_eq!(l, before);
         // The narrowest panel has no room for the song's bar.
         let mut config = Config::default();
         config.panel.width = 320.0;
         let mut l = Layout::new(&config);
-        assert!(!l.has_sound_word() && l.switch_at((175.0, l.footer())) != Some(Switch::Sound));
         l.show_player(true);
         let p = l.player.unwrap();
         assert!(p.song.is_none() && p.text.0 < p.text.1);
     }
 
     #[test]
-    fn footer_words_are_apart() {
+    fn a_low_panel_keeps_its_rows_and_leaves_out_the_player() {
+        for height in 288..=1000 {
+            let mut config = Config::default();
+            config.panel.height = height as f64;
+            let mut l = Layout::new(&config);
+            l.show_player(true);
+            let (places, tabs) = (l.places(false), l.tab(0.0, 1).1);
+            assert!(places.corner(0.0, places.rows as f64).1 <= tabs, "{height}");
+            assert_eq!(l.player.is_some(), height >= 328, "{height}");
+        }
+    }
+
+    #[test]
+    fn tabs_are_equal_and_below_everything() {
         let l = Layout::new(&Config::default());
-        assert_eq!(l.switch_at((40.0, 408.0)), Some(Switch::Network));
-        assert_eq!(l.switch_at((110.0, 408.0)), Some(Switch::Bluetooth));
-        assert_eq!(l.switch_at((480.0, 408.0)), Some(Switch::View));
-        assert_eq!(l.switch_at((420.0, 408.0)), Some(Switch::Tint));
-        assert_eq!(l.switch_at((340.0, 408.0)), Some(Switch::Place));
-        assert_eq!(l.switch_at((175.0, 408.0)), Some(Switch::Sound));
-        assert_eq!((l.switch_at((235.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
+        for count in 1..=7 {
+            for n in 0..count {
+                let (x, y, width, height) = l.tab(n as f64, count);
+                assert_eq!(l.tab_at((x + width / 2.0, y + height / 2.0), count), Some(n));
+            }
+        }
+        let (_, top, ..) = l.tab(0.0, 6);
+        let places = l.places(false);
+        assert!(places.corner(0.0, places.rows as f64).1 < top - 2.0);
+        // The panel's lowest edge is easy to hit; its sides and the list are not tabs.
+        assert_eq!(l.tab_at((30.0, l.panel.1 - 1.0), 6), Some(0));
+        for p in [(4.0, top + 9.0), (516.0, top + 9.0), (100.0, top - 9.0), (f64::NAN, top + 9.0)] {
+            assert_eq!(l.tab_at(p, 6), None, "{p:?}");
+        }
     }
 }

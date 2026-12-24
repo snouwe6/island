@@ -1,4 +1,5 @@
-//! Pages of the panel: the programs, the networks around, Bluetooth, and the notifications.
+//! Pages of the panel, one thing on each: the programs, the sound, the networks around, Bluetooth, the
+//! notifications, and what you may want to change about the island.
 //!
 //! A page is only other content for the same list (`picker.rs`). So keys, pointer, two fingers, a finger on
 //! the screen and typing to find something work the same everywhere. What a row does is its `Act`.
@@ -10,16 +11,39 @@ use crate::clock;
 use crate::network::{self, Lock, Network, Radio, Trouble};
 use crate::notice::Notice;
 use crate::outputs::{self, Look, Output};
+use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The names are those of the settings and of the function `page`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Page {
     #[default]
     Programs,
+    #[serde(rename = "wifi")]
     Network,
     Bluetooth,
-    /// Where the sound comes out.
+    /// What plays, and where it comes out.
     Sound,
     Messages,
+    Settings,
+}
+
+impl Page {
+    /// In the order of the tabs.
+    pub const ALL: [Page; 6] =
+        [Page::Programs, Page::Sound, Page::Network, Page::Bluetooth, Page::Messages, Page::Settings];
+
+    /// What functions call it, and what stands on its tab.
+    pub fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Page::Programs => ("programs", "Apps"),
+            Page::Sound => ("sound", "Sound"),
+            Page::Network => ("wifi", "Wi-Fi"),
+            Page::Bluetooth => ("bluetooth", "Bluetooth"),
+            Page::Messages => ("messages", "Messages"),
+            Page::Settings => ("settings", "Settings"),
+        }
+    }
 }
 
 /// The symbol before a row.
@@ -38,6 +62,15 @@ pub enum Sign {
     Nothing,
 }
 
+/// What the page Settings changes. Each goes on to its next choice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setting {
+    View,
+    Tint,
+    Place,
+    Figures,
+}
+
 /// What Enter, a click or a tap on a row does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Act {
@@ -49,6 +82,7 @@ pub enum Act {
     Quiet,
     /// To the program that sent this notification.
     Message(u32),
+    Set(Setting),
     #[default]
     Nothing,
 }
@@ -244,7 +278,73 @@ fn as_programs(rows: &[Row]) -> Vec<Program> {
     rows.iter().map(program).collect()
 }
 
+/// Each says how it is now.
+fn setting_rows(icons: bool, tinted: bool, place: &str, dots: bool) -> Vec<Row> {
+    let row = |setting: Setting, name: &str, now: &str| Row {
+        name: name.into(),
+        detail: now.into(),
+        act: Act::Set(setting),
+        key: name.into(),
+        ..Default::default()
+    };
+    vec![
+        row(Setting::View, "Programs", if icons { "Icons" } else { "List" }),
+        row(Setting::Tint, "Tint", if tinted { "On" } else { "Off" }),
+        row(Setting::Place, "Clock", place),
+        row(Setting::Figures, "Figures", if dots { "Dots" } else { "Clean" }),
+    ]
+}
+
 impl App {
+    /// The tabs, in the order of the settings. The programs are always there: they are the way back.
+    pub fn tabs(&self) -> Vec<Page> {
+        let mut tabs: Vec<Page> = vec![];
+        for page in self.config.panel.tabs.iter().filter(|_| self.config.panel.pages) {
+            if !tabs.contains(page) && (*page != Page::Messages || self.config.notifications.enabled) {
+                tabs.push(*page);
+            }
+        }
+        if !tabs.contains(&Page::Programs) {
+            tabs.insert(0, Page::Programs);
+        }
+        tabs
+    }
+
+    /// The tab under the pointer. One alone is not shown.
+    pub fn tab_at(&self, at: (f64, f64)) -> Option<Page> {
+        let tabs = self.tabs();
+        self.layout.tab_at(at, tabs.len()).filter(|_| tabs.len() > 1).map(|n| tabs[n])
+    }
+
+    /// The next tab, or the one before. `round`: after the last comes the first.
+    pub fn turn(&mut self, by: isize, round: bool) {
+        let tabs = self.tabs();
+        let (count, here) = (tabs.len() as isize, tabs.iter().position(|p| *p == self.page));
+        let to = here.map_or(0, |n| n as isize + by);
+        let to = if round { to.rem_euclid(count) } else { to.clamp(0, count - 1) };
+        self.turn_to(tabs[to as usize]);
+    }
+
+    /// Two fingers or a finger over the tabs: one page for each movement.
+    pub fn swipe_tabs(&mut self, by: f64) {
+        let (now, wheel) = (self.now(), self.input.wheel);
+        if let Some(way) = self.tab_swipe.add(by, wheel, now) {
+            self.turn(way, false);
+            self.draw();
+        }
+    }
+
+    /// The light behind the open tab goes there, or is there already.
+    pub fn place_tab(&mut self, at_once: bool) {
+        if let Some(n) = self.tabs().iter().position(|p| *p == self.page) {
+            let now = self.now();
+            match at_once {
+                true => self.motion.tab.hold(n as f64),
+                false => self.motion.tab.hop(n as f64, 0.5, self.feels.highlight, now),
+            }
+        }
+    }
+
     /// Pages are always a list.
     pub fn is_grid(&self) -> bool {
         self.grid && self.page == Page::Programs
@@ -260,6 +360,8 @@ impl App {
         self.forget_password();
         self.watch(false);
         (self.page, self.trouble) = (page, None);
+        self.arrange_player();
+        self.place_tab(false);
         self.watch(true);
         self.picker.query.clear();
         self.rows = self.page_rows();
@@ -293,6 +395,7 @@ impl App {
         self.forget_password();
         self.watch(false);
         (self.page, self.rows) = (Page::Programs, vec![]);
+        // The player stays until the panel is shut: the cover travels from there to the clock.
         self.forget_pictures();
         self.picker.rearrange(self.layout.places(self.is_grid()));
     }
@@ -300,7 +403,7 @@ impl App {
     /// Let the radios look around only while somebody can see it.
     fn watch(&mut self, yes: bool) {
         let looked = match self.page {
-            Page::Programs | Page::Sound => return,
+            Page::Programs | Page::Sound | Page::Settings => return,
             Page::Messages => return self.look_at_messages(yes),
             Page::Network => self.radios.ask_network(network::Wish::Watch(yes)),
             Page::Bluetooth => self.radios.ask_bluetooth(bluetooth::Wish::Watch(yes)),
@@ -316,6 +419,7 @@ impl App {
             Page::Network => network_rows(&self.radios.net),
             Page::Bluetooth => bluetooth_rows(&self.radios.blue),
             Page::Sound => output_rows(&self.sound_outputs, &self.radios.blue),
+            Page::Settings => setting_rows(self.grid, self.tinted, self.place.names().1, self.dots),
             Page::Messages => {
                 let list = self.notices.stage.list();
                 message_rows(list, self.notices.ours, self.quiet_in_words(), self.config.clock.hours)
@@ -379,6 +483,16 @@ impl App {
                 self.open_message(id);
                 Ok(())
             }
+            Act::Set(setting) => {
+                match setting {
+                    Setting::View => self.set_view(!self.grid),
+                    Setting::Tint => self.set_tint(!self.tinted),
+                    Setting::Place => self.set_place(self.place.next()),
+                    Setting::Figures => self.dots = !self.dots,
+                }
+                self.refresh_page();
+                Ok(())
+            }
             Act::Nothing => Ok(()),
         };
         self.trouble = asked.err();
@@ -437,7 +551,41 @@ impl App {
             (None, Page::Bluetooth) => "Search devices".into(),
             (None, Page::Sound) => "Search outputs".into(),
             (None, Page::Messages) => "Search messages".into(),
+            (None, Page::Settings) => "Search settings".into(),
         }
+    }
+}
+
+/// A swipe over the tabs: far enough turns one page, and then nothing until the fingers rest.
+#[derive(Default)]
+pub struct TabSwipe {
+    gone: f64,
+    turned: Option<f64>,
+    last: f64,
+}
+
+impl TabSwipe {
+    /// Finger travel for one page, and how long the fingers have to rest before the next one.
+    const FAR: f64 = 24.0;
+    const REST: f64 = 0.2;
+
+    /// 1 for the next page, -1 for the one before.
+    fn add(&mut self, by: f64, wheel: bool, now: f64) -> Option<isize> {
+        let since = if wheel { self.turned.unwrap_or(self.last) } else { self.last };
+        if now - since > Self::REST {
+            (self.gone, self.turned) = (0.0, None);
+        }
+        self.last = now;
+        if self.turned.is_some() {
+            return None;
+        }
+        self.gone += by;
+        // A wheel says little and means a lot.
+        let far = if wheel { 5.0 } else { Self::FAR };
+        (self.gone.abs() >= far).then(|| {
+            self.turned = Some(now);
+            self.gone.signum() as isize
+        })
     }
 }
 
@@ -456,6 +604,19 @@ mod tests {
 
     fn spot(name: &str, lock: Lock, known: bool, connected: bool) -> Spot {
         Spot { name: name.into(), strength: 50, lock, known, connected }
+    }
+
+    #[test]
+    fn one_swipe_over_the_tabs_is_one_page() {
+        let mut s = TabSwipe::default();
+        let mut moves = |from: f64, by: f64, wheel: bool, every: f64| -> Vec<isize> {
+            (0..20).filter_map(|n| s.add(by, wheel, from + n as f64 * every)).collect()
+        };
+        assert_eq!(moves(1.0, 8.0, false, 0.01), [1], "however far it goes");
+        assert_eq!(moves(2.0, -8.0, false, 0.01), [-1]);
+        assert!(moves(3.0, 1.0, false, 0.01).is_empty(), "a finger that only rests");
+        assert_eq!(moves(5.0, 15.0, true, 0.25).len(), 20, "a wheel turned slowly: one each");
+        assert!(moves(20.0, 15.0, true, 0.01).len() == 1, "and turned fast not all at once");
     }
 
     #[test]

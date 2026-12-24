@@ -11,7 +11,7 @@ PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
 BOX = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 HERE = pathlib.Path(__file__).parent
 SONG = {"status": "Playing", "title": "A Song", "artist": "Somebody", "length": 200, "position": 20}
-TITLE, PAUSE, BAR = (600, 412), (899, 434), (690, 454)  # on the player
+TITLE, PAUSE, BAR = (600, 168), (899, 190), (690, 210)  # on the player
 
 
 def picture(name):
@@ -52,7 +52,7 @@ def use(number):
 
 
 def look():
-    island("open")
+    island("page", "sound")
     time.sleep(0.6)
 
 

@@ -316,11 +316,21 @@ impl App {
         let code = (code + 8).into(); // xkb counts from 8
         let (key, text) = (state.key_get_one_sym(code).raw(), state.key_get_utf8(code));
         let ctrl = state.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE);
+        // Most keyboards say ISO_Left_Tab for Shift+Tab, some say Tab.
+        let shift = state.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
         let row = self.picker.places.columns as isize;
         let page = row * self.picker.places.rows as isize;
         match key {
             KEY_Escape => self.back(),
             KEY_Return | KEY_KP_Enter => self.enter(),
+            KEY_ISO_Left_Tab | KEY_Page_Up if ctrl => self.turn(-1, true),
+            KEY_Tab if ctrl && shift => self.turn(-1, true),
+            KEY_Tab | KEY_Page_Down if ctrl => self.turn(1, true),
+            KEY_1..=KEY_9 if ctrl => {
+                if let Some(page) = self.tabs().get((key - KEY_1) as usize) {
+                    self.turn_to(*page);
+                }
+            }
             KEY_Tab => self.choose(1),
             KEY_ISO_Left_Tab => self.choose(-1),
             KEY_Right if self.is_grid() => self.choose(1),
@@ -337,7 +347,7 @@ impl App {
             KEY_Delete if self.page == Page::Messages && ctrl => self.clear_messages(),
             KEY_Delete if self.page == Page::Messages => self.put_chosen_away(),
             KEY_o if ctrl => _ = self.call_music("open"),
-            KEY_i | KEY_p | KEY_t if ctrl && self.page != Page::Programs => {}
+            KEY_i | KEY_p | KEY_t if ctrl && !matches!(self.page, Page::Programs | Page::Settings) => {}
             KEY_i if ctrl => self.set_view(!self.grid),
             KEY_p if ctrl => self.set_place(self.place.next()),
             KEY_t if ctrl => self.set_tint(!self.tinted),
@@ -345,6 +355,9 @@ impl App {
                 self.search(format!("{}{text}", self.picker.query));
             }
             _ => return,
+        }
+        if self.page == Page::Settings {
+            self.refresh_page(); // a key may have changed one
         }
         self.draw();
     }

@@ -350,7 +350,7 @@ impl App {
 
     // ── The list ─────────────────────────────────────────────────────────────────────────────────
 
-    /// The bell on the panel, unless notifications are switched off.
+    /// Messages have a tab, unless notifications are switched off.
     pub fn shows_bell(&self) -> bool {
         self.config.notifications.enabled
     }

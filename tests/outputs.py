@@ -5,7 +5,7 @@
 from helpers import *
 
 PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
-ROW = 6 + 146 + 20
+ROW = 6 + 146 + 20 + 80  # below the player
 
 
 def until(what, seconds=3):
@@ -81,9 +81,9 @@ run("pactl", "unload-module", unplugged)
 check("and goes when it is unplugged", until(lambda: "Desk" not in state()["found"]), state()["found"])
 key("-k", "Escape")
 settle()
-click(460 + 175, 6 + 416)
+click(*tab("sound"))
 settle()
-check("the word at the bottom opens it too", state()["page"] == "sound", state()["page"])
+check("the tab opens it too", state()["page"] == "sound", state()["page"])
 island("close")
 settle()
 

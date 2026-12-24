@@ -205,6 +205,19 @@ Type what you want: `lock`, `sleep`, `restart`, `shut down`, `log out`. They sta
 
 They need logind, which is a part of systemd. Logging out is Umbriel's work.
 
+## Timers
+
+Type a time in the search field: `10 min`, `1h 20m`, `90s`, `5:30`, or with what it is for: `tea 4 min`. After the word `timer` a number alone means minutes.
+
+- While it runs, a thin line under the clock gets shorter. `line = false` under `[timer]` leaves it out.
+- The open panel shows how much is left. Click it, or type `timer`, to pause or stop.
+- When it is over, a message says so and stays until you have seen it, also when messages are switched to quiet.
+- Several can run. You see the one that is over first.
+- The time the computer sleeps counts. If one ended meanwhile, you hear of it on waking; a timer does not wake the computer.
+- A restarted island goes on with them, a restarted computer does not.
+
+For a key: `island msg timer 25 min focus`, and `island msg timer stop`, `pause` or `resume`, with the name if there are several.
+
 ## Who listens, who watches
 
 While a program uses the microphone or a camera, or gets to see the screen, the island shows it, whatever else it is doing. Over a fullscreen window only the marks are there, and clicks go through them.

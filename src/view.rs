@@ -27,6 +27,7 @@ use crate::players::Player;
 use crate::session::Action;
 use crate::text::{Figures, Words};
 use crate::theme::{Rgb, Theme, blend, text_on};
+use crate::timer;
 use crate::watched::{self, Use};
 
 /// Everything there is to see.
@@ -76,6 +77,10 @@ pub struct View<'a> {
     pub marks: &'a [watched::Kind],
     /// What waits for a second press, or is being done: then the second is true.
     pub pressed: Option<(Action, bool)>,
+    /// The timer that is over first: which part is left, how many seconds, whether it is held, its name.
+    pub timer: Option<(f64, f64, bool, &'a str)>,
+    /// It shows as a line under the resting clock.
+    pub line: bool,
     /// What the sound comes out of.
     pub output: Look,
     /// The battery on the open panel. None: there is none, or it is not wanted.
@@ -174,6 +179,18 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
         // Beside the figures, where the closed clock is empty.
         let alpha = (1.0 - faded) * (1.0 - k * 5.0).clamp(0.0, 1.0);
         c.dot(s.x + v.layout.clock.0 - 9.0, s.y + v.layout.clock.1 / 2.0, 2.5, v.theme.accent, alpha);
+    }
+
+    if let Some((part, _, held, _)) = v.timer.filter(|_| v.line) {
+        // On the lower edge of the clock. It gets shorter from both ends, so it never looks off centre.
+        // Gone before anything pushes the clock aside.
+        let moved = (5.0 * k.max(notice).max(message)).min(1.0);
+        let alpha = (1.0 - moved) * (1.0 - widened);
+        let (width, middle) = (v.layout.timer_line() * part, s.x + v.layout.clock.0 / 2.0);
+        let ink = if held { v.theme.dim } else { v.theme.accent };
+        if alpha > 0.0 {
+            c.body(middle - width / 2.0, s.y + v.layout.clock.1 - 5.0, width.max(2.0), 2.0, 1.0, ink, alpha);
+        }
     }
 
     let Some(words) = words else { return music(c, v, whole, k) };
@@ -500,6 +517,7 @@ struct Panel<'a, 'b> {
 impl Panel<'_, '_> {
     fn draw(&mut self) {
         self.header();
+        self.timer();
         self.highlight();
         if self.v.grid {
             self.grid();
@@ -577,6 +595,23 @@ impl Panel<'_, '_> {
             let name = self.words.shorten(&user.name, 13.0, room, self.c.scale);
             self.text(&format!("{name}{more}"), left + 20.0, middle - 9.0, 13.0, self.v.theme.ink);
         }
+    }
+
+    /// How much is left of the timer that is over first, and what it is for.
+    fn timer(&mut self) {
+        let Some((_, left, held, name)) = self.v.timer else { return };
+        let (from, to, middle) = self.v.layout.timer();
+        let alpha = self.alpha;
+        self.alpha *= 1.0 - self.v.motion.message.value.clamp(0.0, 1.0); // a message has the same place
+        let (figures, theme) = (timer::figures(left), self.v.theme);
+        self.text(&figures, from, middle - 9.5, 15.0, if held { theme.dim } else { theme.accent });
+        // As wide as the longest figures of this length, so the name stands still.
+        let steady: String = figures.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        let start = from + self.words.width(&steady, 15.0, self.c.scale) + 9.0;
+        let name = if held && name.is_empty() { "paused" } else { name };
+        let name = self.words.shorten(name, 13.0, to - start, self.c.scale);
+        self.text(&name, start, middle - 8.0, 13.0, theme.dim);
+        self.alpha = alpha;
     }
 
     fn field(&mut self) {
@@ -792,6 +827,16 @@ impl Panel<'_, '_> {
 
     /// A program's icon, or the sign of something the computer does itself.
     fn entry_icon(&mut self, app: &App, x: f64, y: f64, size: f64, chosen: bool) {
+        if app.timer.is_some() {
+            let ink = if chosen { self.v.theme.on_accent } else { self.v.theme.ink };
+            return self.c.sandglass(
+                self.x + x + size / 2.0,
+                self.y + y + size / 2.0,
+                size * 0.72,
+                ink,
+                self.alpha,
+            );
+        }
         let Some(action) = app.action else {
             return self.icon(app.icon.as_str(), &app.name, x, y, size, chosen);
         };

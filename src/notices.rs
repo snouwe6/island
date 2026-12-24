@@ -153,6 +153,13 @@ impl App {
         }
     }
 
+    /// The island itself has something to say, in the same way as everybody else.
+    pub fn say(&mut self, notice: Notice) {
+        let now = self.now();
+        let out = self.notices.stage.arrive(notice, now);
+        self.notices.settle(out);
+    }
+
     /// News from the programs that send.
     pub fn read_post(&mut self) {
         let now = self.now();

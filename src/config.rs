@@ -28,6 +28,7 @@ pub struct Config {
     pub notifications: Notifications,
     pub watched: Watched,
     pub session: Session,
+    pub timer: Timer,
     pub behaviour: Behaviour,
     pub font: Font,
 }
@@ -236,6 +237,18 @@ pub struct Notifications {
 pub struct Session {
     pub actions: bool,
     pub lock_before_sleep: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Timer {
+    pub line: bool,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Timer { line: true }
+    }
 }
 
 impl Default for Session {

@@ -157,6 +157,24 @@ impl Canvas<'_> {
         Self::arc(&mut b, bitten, bite, toward + PI + inner, toward + PI - inner);
         self.fill(b, c, a);
     }
+    /// Two triangles between two lines, around their middle.
+    pub fn sandglass(&mut self, x: f64, y: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let lines: [&[(f64, f64)]; 3] = [
+            &[(-5.0, -6.4), (5.0, -6.4)],
+            &[(-5.0, 6.4), (5.0, 6.4)],
+            &[(-3.8, -6.4), (-3.8, -3.8), (3.8, 3.8), (3.8, 6.4)],
+        ];
+        let mirrored: Vec<(f64, f64)> = lines[2].iter().map(|(dx, dy)| (-dx, *dy)).collect();
+        for points in lines.into_iter().chain([mirrored.as_slice()]) {
+            let mut b = PathBuilder::new();
+            for (n, (dx, dy)) in points.iter().enumerate() {
+                let (px, py) = ((x + dx * u) as f32, (y + dy * u) as f32);
+                if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+            }
+            self.line(b, 1.5 * u, c, a);
+        }
+    }
     /// An arrow that leaves through a door.
     pub fn door(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

@@ -1,5 +1,6 @@
 //! The programs that can be opened, and how a few letters find them.
 use crate::session::Action;
+use crate::timer::Wish;
 use std::{collections::HashSet, env, fs, path::PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +18,8 @@ pub struct App {
     pub terminal: bool,
     /// Not a program: something the computer does itself.
     pub action: Option<Action>,
+    /// Not a program: something to do with a timer.
+    pub timer: Option<Wish>,
 }
 
 /// The folders with desktop files, the user's own first.
@@ -110,7 +113,10 @@ pub fn find(apps: &[App], query: &str) -> Vec<usize> {
     if q.is_empty() {
         return (0..apps.len()).collect();
     }
-    let mut r: Vec<_> = apps.iter().enumerate().filter_map(|(i, a)| tier(a, &q).map(|t| (t, i))).collect();
+    // What there is about a timer was made for these very words.
+    let fits =
+        |a: &App| if a.timer.is_some() { Some(Default::default()) } else { tier(a, &q).map(|t| (true, t)) };
+    let mut r: Vec<_> = apps.iter().enumerate().filter_map(|(i, a)| fits(a).map(|t| (t, i))).collect();
     r.sort();
     r.into_iter().map(|(_, i)| i).collect()
 }

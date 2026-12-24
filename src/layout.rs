@@ -351,6 +351,21 @@ impl Layout {
         (EDGE + place as f64 * width, USERS, width)
     }
 
+    /// How long the line of a timer that has just begun is, under the resting clock.
+    pub fn timer_line(&self) -> f64 {
+        self.clock.0 - self.clock.1
+    }
+
+    /// Where the time left begins and ends on the panel, and its middle.
+    pub fn timer(&self) -> (f64, f64, f64) {
+        (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0 - self.lift)
+    }
+
+    pub fn is_timer(&self, (x, y): (f64, f64)) -> bool {
+        let (left, right, middle) = self.timer();
+        (left - 8.0..right).contains(&x) && (y - middle).abs() < 16.0
+    }
+
     /// Which of so many names is at this point.
     pub fn user_at(&self, (x, y): (f64, f64), users: usize) -> Option<usize> {
         (0..users.min(MOST_USERS)).find(|place| {

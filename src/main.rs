@@ -41,6 +41,7 @@ mod sound;
 mod spring;
 mod text;
 mod theme;
+mod timer;
 mod touch;
 mod umbriel;
 mod users;
@@ -238,6 +239,7 @@ fn wait_and_act(
             app.notices.fd(),
             app.watched.as_ref().map_or(-1, |w| w.fd()),
             app.session.fd(),
+            app.timers.fd(),
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -311,6 +313,9 @@ fn wait_and_act(
         }
         if has(15) {
             app.hear_session();
+        }
+        if has(16) {
+            app.hear_timers();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

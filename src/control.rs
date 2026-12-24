@@ -45,6 +45,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("page", "open the panel with: programs, wifi, bluetooth, sound or messages"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
+    ("timer", "a time and a name, like 10 min tea; or stop, pause, resume, with a name if there are several"),
     ("session", "lock, sleep, hibernate, logout, restart or shutdown, without asking twice"),
     ("reload", "read the settings and colours again, and look at the battery"),
     ("state", "say how it is, for scripts"),
@@ -125,6 +126,7 @@ impl App {
             "touch" => self.pretend_touch(rest),
             "watched" => return self.call_watched(rest),
             "session" => return self.call_session(rest),
+            "timer" => return self.call_timer(rest),
             "state" => return Ok(self.state()),
             "help" => {
                 let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:10} {what}")).collect();
@@ -208,6 +210,7 @@ impl App {
             // The kinds, not the programs: scripts may write this down.
             "watched": self.users.iter().map(|u| u.kind.name()).collect::<Vec<_>>(),
             "notifications": self.notices_state(),
+            "timers": self.timers.state(),
             "drawn": self.frames.drawn,
             "frames": self.frames.shown,
             "late": self.frames.late,

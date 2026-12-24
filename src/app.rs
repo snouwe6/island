@@ -32,6 +32,7 @@ use crate::sound::{Loudness, Sound};
 use crate::spring::rubber;
 use crate::text::{Figures, Words};
 use crate::theme::Theme;
+use crate::timer::Timers;
 use crate::touch::Touch;
 use crate::umbriel::{self, News, Screen, Umbriel};
 use crate::view::{self, Shape, Song, View};
@@ -129,6 +130,9 @@ pub struct App {
     pub music: Music,
     pub radios: Radios,
     pub session: Session,
+    pub timers: Timers,
+    /// What was last seen of a timer: how far it was, and whether it was held.
+    pub timer_drawn: Option<(u64, bool)>,
     /// What other programs have to say. `notices.rs` has what it does.
     pub notices: Notices,
     /// What the panel shows, and its rows if those are not programs.
@@ -210,6 +214,8 @@ impl App {
             dragged: None,
             music: Music::default(),
             radios: Radios::default(),
+            timers: Timers::new(),
+            timer_drawn: None,
             session: Session::new().expect("two ends of a line can be made"),
             notices: Notices::new(),
             page: Page::Programs,
@@ -375,6 +381,7 @@ impl App {
             self.picker.fill(self.everything(), &self.config.apps.hidden);
         }
         self.picker.query.clear();
+        self.offer_timers();
         self.picker.search();
         self.motion.caret.hold(0.0);
         self.place_highlight();
@@ -385,7 +392,7 @@ impl App {
         let programs = self.page == Page::Programs;
         if self.is_open() && programs && (self.grid || self.config.apps.icons_in_list) {
             let size = view::icon_size(self.grid, self.config.apps.names);
-            let programs = self.picker.apps.iter().filter(|a| a.action.is_none());
+            let programs = self.picker.apps.iter().filter(|a| a.action.is_none() && a.timer.is_none());
             self.icons.want(programs.map(|a| a.icon.as_str()), size, self.main.scale);
         }
         self.fetch_card_icon();
@@ -445,6 +452,7 @@ impl App {
         if self.asking.is_some() {
             self.picker.found = before.clone();
         } else {
+            self.offer_timers();
             self.picker.search();
             self.choose_newest();
             self.place_highlight();
@@ -494,6 +502,9 @@ impl App {
         let Some(app) = self.picker.chosen_app() else { return };
         if let Some(action) = app.action {
             return self.press_action(action);
+        }
+        if let Some(wish) = app.timer.clone() {
+            return self.press_timer(wish);
         }
         match self.start(app) {
             Ok(()) => self.show(false, None),
@@ -606,6 +617,7 @@ impl App {
             || self.shows_bell() && self.layout.is_bell(at)
             || self.layout.user_at(at, self.users.len()).is_some()
             || self.player_at(at).is_some()
+            || self.is_timer(at)
         {
             Cursor::Pointer
         } else if self.layout.is_field(at) {
@@ -614,6 +626,14 @@ impl App {
             Cursor::Default
         };
         self.input.show_cursor(cursor);
+    }
+
+    /// The time left of a timer, beside the clock of the open panel.
+    pub fn is_timer(&self, at: (f64, f64)) -> bool {
+        self.is_open()
+            && self.messages.shown().is_none()
+            && self.timers.seen().is_some()
+            && self.layout.is_timer(at)
     }
 
     pub fn click(&mut self) {
@@ -628,6 +648,9 @@ impl App {
         } else if self.shows_bell() && self.layout.is_bell(self.pointer()) {
             let there = self.page == Page::Messages;
             self.turn_to(if there { Page::Programs } else { Page::Messages });
+        } else if self.is_timer(self.pointer()) {
+            self.turn_to(Page::Programs);
+            self.search("timer".into());
         } else if let Some(n) = self.layout.user_at(self.pointer(), self.users.len()) {
             let user = self.users[n].clone();
             if let Err(problem) = self.go_to_user(&user) {
@@ -975,6 +998,8 @@ impl App {
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),
             pressed: self.session.pressed(),
+            timer: self.timers.seen(),
+            line: self.config.timer.line,
             music: self.music.player.as_ref().map(|player| Song {
                 player,
                 cover: self.music.covers.as_ref().and_then(|c| c.now.as_ref()),
@@ -1113,6 +1138,7 @@ impl App {
         next = next.min(self.music_alarm(now));
         next = next.min(self.notice_alarm(now));
         next = next.min(self.session_alarm(now));
+        next = next.min(self.timer_alarm(now));
 
         if let Some(push) = &self.push {
             if now >= push.until {

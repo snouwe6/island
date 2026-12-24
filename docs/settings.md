@@ -95,6 +95,10 @@ Whatever the colours are, text stays readable. A colour that is too close to the
 
 **Tinted icons** keep their shape and shading, in shades of the accent: dark parts become a deep accent, light parts a pale one. `icon_tint_strength = 0.5` leaves half of their own colours. The chosen icon always shows its own colours, because a tint would disappear on the accent behind it.
 
+## Letters and emoji
+
+The words are in Inter, or in the font you set under `[font]`. Letters it lacks, such as Japanese, Arabic or emoji, come from the fonts of your system, so install one for the languages you read. The Noto fonts are looked at first. Arabic and Hebrew run from right to left.
+
 ## "last"
 
 `view`, `icon_tint` and `place` are `"last"` by default: the island opens the way you left it. It remembers that in `~/.local/state/island/last.toml`. Any other value always starts that way; Ctrl+I, Ctrl+T and Ctrl+P still work until the next start.
@@ -187,7 +191,6 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 - A click in the first third of a second does nothing: it was meant for what was there before.
 - `muted = ["Spotify"]` sends a program's messages straight to the list, by the name it gives itself.
 - The list has the last 100 messages, in memory only. Nothing of them is written to the disk, and a restart forgets them.
-- Small pictures among the letters (emoji) are left out, because the font has none.
 
 ## A finger on the screen
 
@@ -203,7 +206,7 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 | put a notification away | push it up or sideways. It folds under your finger; a short push lets it come back |
 | see all notifications | pull one down |
 
-There is no keyboard on the screen yet, so searching needs a real one.
+There is no keyboard on the screen yet, so searching needs a real one. On a device without any keyboard only pushing up shuts the panel.
 
 ## Network and Bluetooth
 

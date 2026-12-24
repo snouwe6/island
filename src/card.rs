@@ -9,7 +9,7 @@ use tiny_skia::Pixmap;
 use crate::notice::Notice;
 use crate::paint::{Canvas, Clip};
 use crate::post::Picture;
-use crate::text::Words;
+use crate::text::{Words, unbroken};
 use crate::theme::text_on;
 use crate::view::{Shape, View, symbol};
 
@@ -72,8 +72,8 @@ impl Card {
         since: f64,
         scale: f64,
     ) -> Card {
-        let program = drawable(&notice.program);
-        let mut title = drawable(&notice.title);
+        let program = notice.program.clone();
+        let mut title = notice.title.clone();
         if title.is_empty() {
             title = program.clone();
         }
@@ -84,7 +84,7 @@ impl Card {
         }
         let aside_room = words.width(&aside, SMALL, scale) + if aside.is_empty() { 0.0 } else { BETWEEN };
         let title = shorten(words, &title, TITLE.0, WIDTH - CROSS - TEXT - aside_room, scale);
-        let lines = wrap(words, &drawable(&notice.body), BODY.0, WIDTH - PAD - TEXT, LINES, scale);
+        let lines = wrap(words, &notice.body, BODY.0, WIDTH - PAD - TEXT, LINES, scale);
         let mut card = Card {
             id: notice.id,
             urgent: notice.urgent,
@@ -103,7 +103,7 @@ impl Card {
         let width = card.button_width(count);
         card.buttons = notice.buttons[..count]
             .iter()
-            .map(|(_, label)| shorten(words, &drawable(label), BODY.0, width - 2.0 * BETWEEN, scale))
+            .map(|(_, label)| shorten(words, label, BODY.0, width - 2.0 * BETWEEN, scale))
             .collect();
         card.height = 2.0 * PAD + card.inside() + if count > 0 { BUTTON + PAD - 4.0 } else { 0.0 };
         card
@@ -212,13 +212,6 @@ impl Card {
     }
 }
 
-/// Without the small pictures among letters. Our font has none, and would draw empty boxes.
-pub fn drawable(text: &str) -> String {
-    let is_picture = |c: char| matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0xFE00..=0xFE0F | 0x200D | 0x20E3 | 0xE0000..=0xE007F);
-    let kept: String = text.chars().filter(|c| !is_picture(*c)).collect();
-    kept.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 pub fn shorten(words: &mut Words, text: &str, size: f64, room: f64, scale: f64) -> String {
     let some: String = text.chars().take(MOST).collect();
     words.shorten(&some, size, room, scale)
@@ -235,13 +228,13 @@ fn wrap(words: &mut Words, text: &str, size: f64, room: f64, most: usize, scale:
         }
         // Word by word, as long as there is room.
         let (mut end, mut width) = (0, 0.0);
-        for word in rest.split_inclusive(' ') {
+        for word in unbroken(rest) {
             width += words.width(word.trim_end(), size, scale);
             if width > room {
                 break;
             }
             end += word.len();
-            width += size * 0.3;
+            width += if word.ends_with(' ') { size * 0.3 } else { 0.0 };
         }
         if end == 0 {
             // One endless word, such as an address.
@@ -304,8 +297,10 @@ mod tests {
     }
 
     #[test]
-    fn small_pictures_are_left_out() {
-        assert_eq!(drawable("🎉 Party ❤\u{fe0f} tonight"), "Party tonight");
-        assert_eq!(drawable("äöü → é"), "äöü → é");
+    fn a_text_without_spaces_fills_its_lines() {
+        // The font for it is not there yet, so give every letter some width.
+        let mut words = words();
+        let lines = wrap(&mut words, &"wide-".repeat(40), 13.0, 200.0, 2, 1.0);
+        assert!(lines.len() == 2 && lines[0].len() > 20 && lines[0].ends_with('-'), "{lines:?}");
     }
 }

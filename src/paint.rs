@@ -417,6 +417,19 @@ impl Canvas<'_> {
                 }
             }
         }
+        for p in &l.pictures {
+            for (n, point) in p.points.as_chunks::<4>().0.iter().enumerate() {
+                let (q, r) = (ox + p.left + n as i32 % p.w, oy + p.top + n as i32 / p.w);
+                let solid = (point[3] as i32 * a) >> 8;
+                if solid > 0 && (x0..x1).contains(&q) && (y0..y1).contains(&r) {
+                    let o = (r * w + q) as usize * 4;
+                    for k in 0..3 {
+                        let d = self.bytes[o + k] as i32;
+                        self.bytes[o + k] = (d + (point[2 - k] as i32 - d) * solid / 255) as u8;
+                    }
+                }
+            }
+        }
         (l.w as f64 - 2.0) / s
     }
 }

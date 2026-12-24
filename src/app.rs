@@ -384,6 +384,14 @@ impl App {
         }
     }
 
+    /// Take in fonts that were found for letters ours lacks.
+    pub fn collect_fonts(&mut self) {
+        if self.words.as_mut().is_some_and(|w| w.arrived()) {
+            self.notices.stale = true; // its texts were cut without those letters
+            self.draw();
+        }
+    }
+
     // ── Choosing a program ───────────────────────────────────────────────────────────────────────
 
     /// Put the highlight at the chosen program at once, without a hop.
@@ -1079,7 +1087,7 @@ impl App {
         if self.umbriel.fd().is_none() || !self.placed {
             next = next.min(now + if self.placed { 1.0 } else { 0.05 });
         }
-        if self.icons_are_coming() {
+        if self.icons_are_coming() || self.words.as_ref().is_some_and(|w| w.are_coming()) {
             next = next.min(now + 0.016);
         }
         ((next - now) * 1000.0).ceil().clamp(0.0, 60_000.0) as i32

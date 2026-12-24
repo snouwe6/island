@@ -28,6 +28,7 @@ The island prints what goes wrong in the terminal it was started from. Start the
 | No notifications, or they look different | Another program receives them: the list behind the bell says so, and `"ours": false` in `island msg state`. The island takes over when that one stops, see [settings.md](settings.md#notifications) |
 | A click on a notification opens no window | Its program has none, or has already ended, as `notify-send` does |
 | A letter instead of an icon | The program names an icon that is not in your icon theme, "Papirus" or "hicolor" |
+| Boxes instead of letters, or no emoji | No installed font has them. The packages are often called `noto-fonts`, `noto-fonts-cjk` and `noto-fonts-color-emoji`. "cannot run fc-match" in the terminal: fontconfig is missing. Emoji fonts of the newest kind (COLR version 1) cannot be drawn yet |
 | Dots instead of figures, and no words | It found no font. Put `share/fonts/InterVariable.ttf` back, or set `file` under `[font]` |
 | It does not follow the wallpaper | Look at `accent` in `./start msg state`, and at the palette file, see [settings.md](settings.md#how-the-colours-work) |
 

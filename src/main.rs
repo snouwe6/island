@@ -257,6 +257,7 @@ fn wait_and_act(
             app.draw();
         }
         app.collect_icons();
+        app.collect_fonts();
         if has(3) {
             let changed = watch.read();
             if changed.config {

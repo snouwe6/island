@@ -11,6 +11,7 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 swash = "0.2"
+unicode-bidi = "0.3"   # which way Arabic and Hebrew run
 resvg = { version = "0.51", default-features = false }
 xkbcommon = { version = "0.9", default-features = false }
 input = { version = "0.10", default-features = false, features = ["udev"] }

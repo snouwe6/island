@@ -111,6 +111,15 @@ Learned from 53 other shells and the specification (1.3). One at a time, out of 
 | Pushing it away | it folds back into the clock under the finger | flying off the screen: it came from the clock |
 | Do not disturb outside | nothing to see | a sign beside the time: the owner wants the outside empty |
 
+## Letters and emoji (24 December)
+| Question | Chosen | Why not the others |
+|---|---|---|
+| A letter Inter lacks | the system's font for that script, looked for when it is first needed | shipping fonts: Japanese alone is 30 MB |
+| Asking the system | the program `fc-match`, about 12 ms, on a thread | its library: stays in memory for a question asked a few times |
+| Reading such a font | mapped, so only the parts in use are read | loading: 30 MB for one Japanese song title |
+| Chinese characters | shapes of the region the text belongs to, else of the user's language | what fontconfig prefers: it gave Korean shapes for Japanese |
+| Emoji nobody has | left out | a box: says nothing |
+
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.
 

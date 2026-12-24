@@ -6,7 +6,6 @@
 use crate::app::App;
 use crate::apps::{self, App as Program};
 use crate::bluetooth::{self, Bluetooth};
-use crate::card;
 use crate::clock;
 use crate::network::{self, Lock, Network, Radio, Trouble};
 use crate::notice::Notice;
@@ -191,8 +190,8 @@ fn message_rows(list: &[(Notice, f64, bool)], ours: bool, quiet: String, hours: 
         ..Default::default()
     }];
     rows.extend(list.iter().map(|(n, ..)| Row {
-        name: Some(card::drawable(&n.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| n.program.clone()),
-        more: card::drawable(&n.body),
+        name: if n.title.is_empty() { n.program.clone() } else { n.title.clone() },
+        more: n.body.clone(),
         detail: clock::when(n.at, hours),
         sign: Sign::Message(n.id, n.icon.clone(), n.program.clone()),
         bright: false,

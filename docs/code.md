@@ -63,7 +63,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `sheet.rs` | A piece of screen to draw on |
 | `paint.rs` | Shapes and pictures |
 | `text.rs` | Fonts, words and figures |
-| `font.rs` | Which font file |
+| `font.rs` | Which font file, and the system's fonts for letters it lacks |
 
 `umbriel/pour` is the effect that lets windows pour open. It runs inside Umbriel.
 
@@ -77,6 +77,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **A finger does not hover.** Everything has to work without it. A tap counts on lifting, and `way` in `touch.rs` decides once what a moving finger does.
 - **Never wait.** Icons are drawn on a thread of their own, and Umbriel gets at most a fifth of a second to answer. Anything slow belongs on a thread too.
 - **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back. Music players are worse: they answer late and announce half a song. `Known::learn` in `players.rs` holds all the rules for that, each with a test.
+- **Letters our font lacks.** `text.rs` cuts a line where the font changes, and `font.rs` asks fontconfig on a thread, once for each script. Until the answer those letters are left out, then everything is drawn again. So a width can change: whoever keeps one looks at `App::collect_fonts`.
 - **So is a notification.** `post.rs` cuts texts, checks a picture's sizes before it takes memory, and answers only the program that sent it. Neither the log nor `island msg state` ever has a word of what they say.
 - **One place decides.** Volume, panel, film and finger all want a notification out of the way. None of them moves it: `show_card` in `notices.rs` works out where it belongs, on every turn of the loop.
 - **A cover's address is a stranger's.** Any web page can name one. `cover.rs` only fetches over https, only from the open internet and never from this computer or the home network, with limits on size and time.

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rustbus::message_builder::DynamicHeader;
 use rustbus::params::{Base, Param};
 
-use crate::bus::{Bus, Desk, Line, Objects, Problem, Value, Woken, get, settled, value};
+use crate::bus::{Bus, Desk, Lasting, Line, Objects, Problem, Value, Woken, get, settled, value};
 use crate::network::Radio;
 
 const NAME: &str = "org.bluez";
@@ -66,8 +66,14 @@ pub enum Wish {
     Watch(bool),
 }
 
+impl Lasting for Wish {
+    fn lasts(&self) -> bool {
+        matches!(self, Wish::Watch(_))
+    }
+}
+
 pub fn start() -> std::io::Result<Line<Bluetooth, Wish>> {
-    Line::start("bluetooth", |desk| Office::open()?.serve(desk))
+    Line::start("bluetooth", NAME, |desk| Office::open()?.serve(desk))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

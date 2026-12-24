@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use std::{env, io, thread};
 
 use rustbus::connection::Timeout;
-use rustbus::message_builder::{DynamicHeader, MarshalledMessage};
+use rustbus::message_builder::{DynamicHeader, HeaderFlags, MarshalledMessage};
 use rustbus::params::message::Message;
 use rustbus::params::{Base, Container, Param};
 use rustbus::{MessageBuilder, MessageType, RpcConn, standard_messages};
@@ -26,8 +26,9 @@ pub type Problem = Box<dyn std::error::Error>;
 const PATIENCE: Duration = Duration::from_secs(5);
 /// News comes in bursts. Gather it for this long, then read once.
 const BURST: Duration = Duration::from_millis(250);
-/// Without the service, try again after this many seconds, then twice as long, up to the second number.
-const AGAIN: (u64, u64) = (2, 60);
+/// When a service that is there does not answer, or there is no bus, try again after this long, then
+/// twice as long, up to the second one. A service that is not there is waited for instead.
+const AGAIN: (Duration, Duration) = (Duration::from_millis(250), Duration::from_secs(60));
 
 // ── Values ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -133,6 +134,18 @@ pub struct Bus {
     service: &'static str,
 }
 
+/// The service went away, came back, or another one took its place. What was asked of the old one is lost.
+#[derive(Debug)]
+struct Restarted;
+
+impl std::fmt::Display for Restarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the service was restarted or stopped")
+    }
+}
+
+impl std::error::Error for Restarted {}
+
 /// Why `Bus::wait` came back.
 #[derive(Debug, PartialEq)]
 pub enum Woken {
@@ -174,8 +187,21 @@ impl Bus {
         self.listen(&format!("type='signal',sender='{from}',interface='org.freedesktop.DBus.ObjectManager'"))
     }
 
+    /// A question for the service. It is not started for it: somebody may have stopped it on purpose.
     pub fn call(&self, path: &str, interface: &str, method: &str) -> MarshalledMessage {
-        MessageBuilder::new().call(method).with_interface(interface).on(path).at(self.service).build()
+        let mut message =
+            MessageBuilder::new().call(method).with_interface(interface).on(path).at(self.service).build();
+        HeaderFlags::NoAutoStart.set(&mut message.flags);
+        message
+    }
+
+    /// Whether the service is on the bus.
+    fn is_there(&mut self) -> Result<bool, Problem> {
+        const BUS: &str = "org.freedesktop.DBus";
+        let question = MessageBuilder::new().call("NameHasOwner").with_interface(BUS);
+        let mut question = question.on("/org/freedesktop/DBus").at(BUS).build();
+        question.body.push_param(self.service)?;
+        Ok(first(self.ask(question)?).is_some_and(|yes| yes.yes()))
     }
 
     /// Send without waiting. Returns the number an answer will carry.
@@ -247,7 +273,10 @@ impl Bus {
                 self.questions.push_back(question);
                 return Ok(Woken::News);
             }
-            while self.connection.try_get_signal().is_some() {
+            while let Some(signal) = self.connection.try_get_signal() {
+                if signal.dynheader.member.as_deref() == Some("NameOwnerChanged") {
+                    return Err(Restarted.into());
+                }
                 news = news.or(Some(Instant::now() + BURST));
             }
             let end = [until, news].into_iter().flatten().min();
@@ -329,6 +358,17 @@ pub fn first(answer: MarshalledMessage) -> Option<Value> {
 pub struct Shared<State, Wish> {
     pub now: State,
     pub wishes: Vec<Wish>,
+    /// The last wish that is still meant when the service has been away.
+    lasting: Option<Wish>,
+}
+
+/// Something the island asks of a service.
+pub trait Lasting {
+    /// Whether it describes how things should be from now on. The others are for this moment: nobody wants
+    /// Bluetooth switched off by a press from an hour ago.
+    fn lasts(&self) -> bool {
+        false
+    }
 }
 
 pub fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -347,16 +387,19 @@ pub struct Desk<State, Wish> {
     pub bell: UnixStream,
 }
 
-impl<State: Clone + Default + PartialEq + Send + 'static, Wish: Send + 'static> Line<State, Wish> {
+impl<State: Clone + Default + PartialEq + Send + 'static, Wish: Lasting + Clone + Send + 'static>
+    Line<State, Wish>
+{
     /// `serve` runs for as long as the service is there, and is started again when it ends with a problem.
     pub fn start(
         name: &str,
+        service: &'static str,
         mut serve: impl FnMut(&Desk<State, Wish>) -> Result<(), Problem> + Send + 'static,
     ) -> io::Result<Line<State, Wish>> {
         let (bell, theirs) = UnixStream::pair()?;
         bell.set_nonblocking(true)?;
         theirs.set_nonblocking(true)?;
-        let shared = Arc::new(Mutex::new(Shared { now: State::default(), wishes: vec![] }));
+        let shared = Arc::new(Mutex::new(Shared { now: State::default(), wishes: vec![], lasting: None }));
         let desk = Desk { shared: shared.clone(), bell: theirs };
         let called = name.to_string();
         thread::Builder::new().name(name.into()).spawn(move || {
@@ -372,12 +415,20 @@ impl<State: Clone + Default + PartialEq + Send + 'static, Wish: Send + 'static> 
                     eprintln!("island: {called}: {problem}");
                 }
                 desk.say(State::default());
-                desk.wishes(); // nobody can do them now
-                if started.elapsed() > Duration::from_secs(AGAIN.1) {
+                if started.elapsed() > AGAIN.1 {
                     pause = AGAIN.0; // it was well for a while
                 }
-                thread::sleep(Duration::from_secs(pause));
-                pause = (pause * 2).min(AGAIN.1);
+                match wait_for(service, &desk) {
+                    Ok(Waited::Over) => return,
+                    Ok(Waited::Yes) => pause = AGAIN.0,
+                    Ok(Waited::No) if problem.is::<Restarted>() => pause = AGAIN.0,
+                    // It is there and not well, or there is no bus.
+                    Ok(Waited::No) | Err(_) => {
+                        thread::sleep(pause);
+                        pause = (pause * 2).min(AGAIN.1);
+                    }
+                }
+                desk.start_over();
             }
         })?;
         Ok(Line { shared, bell })
@@ -398,9 +449,50 @@ impl<State: Clone + Default + PartialEq + Send + 'static, Wish: Send + 'static> 
     }
 }
 
-impl<State: PartialEq, Wish> Desk<State, Wish> {
+/// Whether the service had to be waited for.
+enum Waited {
+    Yes,
+    No,
+    /// The island is gone.
+    Over,
+}
+
+/// Sleep until the service is on the bus.
+fn wait_for<State, Wish>(service: &'static str, desk: &Desk<State, Wish>) -> Result<Waited, Problem> {
+    // It hears about names from here on, so nothing falls between the question and the waiting.
+    let mut bus = Bus::connect(service)?;
+    let mut waited = Waited::No;
+    while !bus.is_there()? {
+        waited = Waited::Yes;
+        loop {
+            match bus.wait(&desk.bell, None) {
+                Ok(Woken::Over) => return Ok(Waited::Over),
+                Ok(_) => {} // a wish: `start_over` decides about it
+                Err(problem) if problem.is::<Restarted>() => break,
+                Err(problem) => return Err(problem),
+            }
+        }
+    }
+    Ok(waited)
+}
+
+impl<State: PartialEq, Wish: Lasting + Clone> Desk<State, Wish> {
     pub fn wishes(&self) -> Vec<Wish> {
-        std::mem::take(&mut lock(&self.shared).wishes)
+        let mut shared = lock(&self.shared);
+        let wishes = std::mem::take(&mut shared.wishes);
+        if let Some(last) = wishes.iter().rfind(|w| w.lasts()) {
+            shared.lasting = Some(last.clone());
+        }
+        wishes
+    }
+
+    /// The service is new and knows nothing: only what lasts is wished again.
+    fn start_over(&self) {
+        self.wishes();
+        let mut shared = lock(&self.shared);
+        let lasting = shared.lasting.clone();
+        // One that came this very moment stays behind it.
+        shared.wishes.splice(0..0, lasting);
     }
 
     /// How it is now. The island only hears about it when something changed.
@@ -417,9 +509,11 @@ impl<State: PartialEq, Wish> Desk<State, Wish> {
 mod tests {
     use super::*;
 
+    impl Lasting for u32 {}
+
     #[test]
     fn a_thread_tells_only_what_changed() {
-        let line: Line<u32, u32> = Line::start("test", |desk| {
+        let line: Line<u32, u32> = Line::start("test", "test.nobody", |desk| {
             let mut sum = 0;
             loop {
                 for n in desk.wishes() {

@@ -20,12 +20,24 @@ PLAIN = "[music]\npaused_seconds = 0.5\n"  # or every round would wait for the c
 PAGES = ["programs", "sound", "wifi", "bluetooth", "messages", "calendar", "settings"]
 
 start_bus()
+system = start_system_bus()
 from sender import *  # noqa: E402  (it needs the bus)
 
 os.environ["XDG_DATA_HOME"] = own_programs()
 SETTINGS.parent.mkdir(parents=True, exist_ok=True)
 SETTINGS.write_text(PLAIN)
+
+
+def start_bluez():
+    new = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "devices.py")],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    atexit.register(new.kill)
+    new.stdout.readline()  # ready
+    return new
+
+
 keyboard = start_keyboard()
+bluez = start_bluez()
 sound = start_sound()
 process = start_island()
 player = StandIn("one")
@@ -67,6 +79,16 @@ def another_sound_server():
     (box / "pulse/native").unlink(missing_ok=True)
     (box / "pulse/pid").unlink(missing_ok=True)
     sound = start_sound()
+
+
+def another_bluez():
+    """It restarts while its page is open, sometimes with a pause."""
+    global bluez
+    island("page", "bluetooth")
+    bluez.kill()
+    bluez.wait()
+    time.sleep(chance.choice([0, 0.4]))
+    bluez = start_bluez()
 
 
 def pages():
@@ -165,7 +187,7 @@ key("中")
 island("close")
 
 ACTS = [songs, messages, sounds, pages, timers, fingers, some_windows, screens, choices, everybody_asks]
-RARE = [another_player, another_sound_server]
+RARE = [another_player, another_sound_server, another_bluez]
 seen, began, broken = [], time.time(), None
 while time.time() - began < SECONDS and not broken:
     acts = [*ACTS, *(RARE if count % 4 == 3 else [])]

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rustbus::params::{Base, Container, Dict, Param, Variant};
 use rustbus::signature;
 
-use crate::bus::{Bus, Desk, Line, Objects, Problem, Value, Woken, first, get, value};
+use crate::bus::{Bus, Desk, Lasting, Line, Objects, Problem, Value, Woken, first, get, value};
 
 const NAME: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
@@ -111,8 +111,14 @@ pub enum Wish {
     Watch(bool),
 }
 
+impl Lasting for Wish {
+    fn lasts(&self) -> bool {
+        matches!(self, Wish::Watch(_))
+    }
+}
+
 pub fn start() -> std::io::Result<Line<Network, Wish>> {
-    Line::start("network", |desk| Office::open()?.serve(desk))
+    Line::start("network", NAME, |desk| Office::open()?.serve(desk))
 }
 
 /// A network NetworkManager remembers.
@@ -176,12 +182,14 @@ impl Office {
             now.trouble = self.trouble.clone();
             desk.say(now);
 
-            if self.watched && Instant::now() >= self.scan {
+            // A restarted NetworkManager shows its cards a moment after itself.
+            let looking = self.watched && wifi_device(&all).is_some();
+            if looking && Instant::now() >= self.scan {
                 self.scan = Instant::now() + SCAN;
                 self.look_around(&all);
             }
             let until = [
-                self.watched.then_some(self.scan),
+                looking.then_some(self.scan),
                 self.attempt.as_ref().map(|a| a.begun + if a.seen { PATIENCE } else { APPEARS }),
             ];
             match self.bus.wait(&desk.bell, until.into_iter().flatten().min())? {

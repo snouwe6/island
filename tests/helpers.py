@@ -5,6 +5,8 @@ The tests run in the hidden Umbriel that `tests/run` starts, never on the real s
 import atexit
 import json
 import os
+import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -87,6 +89,15 @@ def start_bus():
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
     time.sleep(0.3)
     return server
+
+
+def wake_ups(process, thread):
+    """How often this thread of the island was woken so far."""
+    for task in os.scandir(f"/proc/{process.pid}/task"):
+        with open(task.path + "/comm") as name, open(task.path + "/status") as status:
+            if name.read().strip() == thread:
+                return int(re.search(r"^voluntary_ctxt_switches:\s*(\d+)", status.read(), re.M)[1])
+    raise SystemExit(f"there is no thread {thread}")
 
 
 def start_system_bus():

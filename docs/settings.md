@@ -300,6 +300,7 @@ The tabs Wi-Fi and Bluetooth open a page each: the networks around, or your devi
 | go back | Escape, or the first tab |
 
 - Networks and new devices are only searched for while their page is open.
+- When NetworkManager or BlueZ restarts, the page fills again by itself and goes on searching. The island never starts them: a service you stopped stays stopped.
 - A password goes straight to NetworkManager. The island does not keep it, and `island msg state` does not tell it. Closing the panel forgets what was typed.
 - An open network with the name of one you know with a password is shown as another one, and is never joined by itself.
 - Company networks (802.1X) and hidden ones have to be set up elsewhere once; then they can be joined here.

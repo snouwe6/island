@@ -92,6 +92,7 @@ Asked for by the owner: "the interface must be touch-friendly as well".
 | What a page is | other rows for the same list | a screen of its own: every key, finger and test once more |
 | Talking to the services | D-Bus on a thread each, started when first asked | `nmcli` and `bluetoothctl`: they can hang, and show passwords to every program |
 | Noticing changes | any signal, gathered for a quarter of a second, then one question for everything | following each property: more code, and one missed signal stays wrong |
+| A service that is not there | wait until the bus names it, then wish again only what lasts: that somebody looks | asking again every minute: wakes the computer, is late, and a question can start what somebody stopped |
 | The number while pairing | two rows, yes and no | a key or the field: no way to answer with a finger |
 | A no while pairing | written byte by byte | the library: it cannot send errors, and the device took it for a yes |
 

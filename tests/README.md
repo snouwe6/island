@@ -23,8 +23,8 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `goto.py` | from the song to its program: several windows, another workspace, in a terminal, no window at all |
 | `seat.py` | keyboards and pointers that come and go: every click and key counts once |
 | `finger.py` | a finger on the touchscreen: tap, pull and push, the list, bars, songs, taken away by the compositor |
-| `network.py` | Wi-Fi: rows, twins, joining, a wrong password, scanning only while somebody looks. python-dbusmock plays NetworkManager |
-| `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question. `devices.py` plays BlueZ |
+| `network.py` | Wi-Fi: rows, twins, joining, a wrong password, scanning only while somebody looks, a restarted NetworkManager. python-dbusmock plays NetworkManager |
+| `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question, BlueZ stopped and restarted. `devices.py` plays BlueZ |
 | `tabs.py` | every way to another page, that the panel stays as it is, the page Settings, and choosing the tabs |
 | `pages.py` | networks and Bluetooth, used by a person: joining, passwords, pairing, trouble, news while choosing, with a finger |
 | `scripts.py` | emoji, Japanese, Arabic and others, letters that nobody has, no fontconfig. The fonts come with `nix-shell` |

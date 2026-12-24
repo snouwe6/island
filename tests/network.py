@@ -8,15 +8,22 @@ import dbus
 
 NM, PSK, MOCK = "org.freedesktop.NetworkManager", 0x100, "org.freedesktop.DBus.Mock"
 system = start_system_bus()
-mock = subprocess.Popen([sys.executable, "-m", "dbusmock", "--system", "--template", "networkmanager"],
-                        stdout=subprocess.DEVNULL)
-atexit.register(mock.kill)
 bus = dbus.bus.BusConnection(os.environ["DBUS_SYSTEM_BUS_ADDRESS"])
-for _ in range(100):
-    if bus.name_has_owner(NM):
-        break
-    time.sleep(0.05)
-manager = bus.get_object(NM, "/org/freedesktop/NetworkManager")
+
+
+def start_manager():
+    """The stand-in for NetworkManager, and the object that fills it."""
+    new = subprocess.Popen([sys.executable, "-m", "dbusmock", "--system", "--template", "networkmanager"],
+                           stdout=subprocess.DEVNULL)
+    atexit.register(new.kill)
+    for _ in range(100):
+        if bus.name_has_owner(NM):
+            break
+        time.sleep(0.05)
+    return new, bus.get_object(NM, "/org/freedesktop/NetworkManager")
+
+
+mock, manager = start_manager()
 make = dbus.Interface(manager, "org.freedesktop.DBus.Mock")
 
 
@@ -121,6 +128,21 @@ check("off", says("wi-fi off") and "(password" not in island("wifi"), island("wi
 check("nonsense", island("wifi", "dance").startswith("error") and island("wifi", "join", "Nowhere").startswith("error"))
 mock.kill()
 check("without NetworkManager there is none", says("wi-fi not there", 6), island("wifi"))
+
+# It comes back, with the page open.
+island("wifi", "look")
+time.sleep(0.5)
+woken = wake_ups(process, "network")
+time.sleep(3)
+check("nobody asks for it again and again", wake_ups(process, "network") - woken <= 1, wake_ups(process, "network") - woken)
+mock, manager = start_manager()
+make = dbus.Interface(manager, "org.freedesktop.DBus.Mock")
+card = make.AddWiFiDevice("card", "wlan0", 30)
+make.AddAccessPoint(card, "home", "Home", "00:00:00:00:00:01", 2, 2425, 5400, 60, dbus.UInt32(PSK))
+check("it is back at once", says("60% Home (password)", 1.5), island("wifi"))
+device = bus.get_object(NM, card)
+time.sleep(0.5)
+check("and it still scans", scans() == 1, scans())
 check("the island goes on", state()["open"] == 0)
 island("quit")
 finish()

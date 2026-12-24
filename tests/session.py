@@ -17,11 +17,18 @@ assert "island-test." in BOX and os.environ["UMBRIEL_SOCKET"].startswith(BOX + "
 box = own_programs(12)
 os.environ.update(XDG_DATA_HOME=box, XDG_DATA_DIRS="/nowhere")
 system = start_system_bus()
-logind = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "logind.py")],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-atexit.register(logind.kill)
-assert logind.stdout.readline() == "ready\n"
-os.set_blocking(logind.stdout.fileno(), False)
+
+
+def start_logind():
+    new = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "logind.py")],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    atexit.register(new.kill)
+    assert new.stdout.readline() == "ready\n"
+    os.set_blocking(new.stdout.fileno(), False)
+    return new
+
+
+logind = start_logind()
 
 
 def say(line):
@@ -168,6 +175,9 @@ if PICTURES:
     look_for("o")
     picture("icons")
     island("apps", "list")
+logind.kill()
+logind = start_logind()
+check("logind may restart", look_for("sleep") == ["Sleep"], state()["found"])
 logind.kill()
 system.kill()
 time.sleep(0.3)

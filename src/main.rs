@@ -173,7 +173,7 @@ fn start(globals: &GlobalList, qh: &QueueHandle<App>) -> App {
         }
     };
     let (width, height) = layout::Layout::new(&config).sheet;
-    let main = Sheet::new(&tools, qh, MAIN, "island", width, height, 1.0);
+    let main = Sheet::new(&tools, qh, (MAIN, "island"), None, (width, height), 1.0);
     main.surface.commit();
 
     let mut app = App::new(config, trouble, tools, main, qh.clone());

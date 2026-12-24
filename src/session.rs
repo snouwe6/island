@@ -390,6 +390,7 @@ impl App {
     /// Say it on the open panel, even when nobody has it open: a key of the user's own asked for this.
     fn say_trouble(&mut self, words: String) {
         if !self.is_open() {
+            self.come_here();
             self.show(true, None);
         }
         self.trouble = Some(words);

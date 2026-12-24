@@ -568,6 +568,7 @@ impl App {
         let out = match words[..] {
             [] => return Ok(format!("{} new, {} kept", stage.unseen(), stage.list().len())),
             ["open"] => {
+                self.come_here();
                 self.open_messages();
                 return Ok("ok".into());
             }

@@ -30,7 +30,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | go to another page | click its tab at the bottom, Ctrl+Tab, Ctrl+1 to 9, or swipe over the tabs |
 | switch between list and icons | the tab Settings, or Ctrl+I |
 | colour the icons like the wallpaper | the tab Settings, or Ctrl+T |
-| choose where the clock stays | the tab Settings, or Ctrl+P: it follows the window in use, visits new windows, or stays at the top |
+| choose where the clock stays | the tab Settings, or Ctrl+P: it follows the window in use, visits new windows, or stays at the top. With several screens it is on the one in use |
 | change the volume | two fingers over the clock, or the tab Sound |
 | set volume or brightness | drag the bar that shows when they change |
 | another song | two fingers sideways over the clock while music plays |

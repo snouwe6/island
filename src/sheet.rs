@@ -5,6 +5,7 @@ use wayland_client::{
     QueueHandle,
     protocol::{
         wl_buffer::WlBuffer,
+        wl_output::WlOutput,
         wl_shm::{self, WlShm},
         wl_surface::WlSurface,
     },
@@ -68,9 +69,17 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(t: &Tools, qh: &QueueHandle<App>, id: u32, name: &str, w: f64, h: f64, scale: f64) -> Self {
+    /// It stays on the screen it is made for. Without one, the compositor chooses.
+    pub fn new(
+        t: &Tools,
+        qh: &QueueHandle<App>,
+        (id, name): (u32, &str),
+        on: Option<&WlOutput>,
+        (w, h): (f64, f64),
+        scale: f64,
+    ) -> Self {
         let surface = t.compositor.create_surface(qh, id);
-        let layer = t.shell.get_layer_surface(&surface, None, Layer::Overlay, name.into(), qh, id);
+        let layer = t.shell.get_layer_surface(&surface, on, Layer::Overlay, name.into(), qh, id);
         let viewport = t.viewports.get_viewport(&surface, qh, ());
         let fraction = t.scales.get_fractional_scale(&surface, qh, id);
         layer.set_size(w as u32, h as u32);

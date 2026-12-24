@@ -13,6 +13,9 @@ use std::{env, fs, path::PathBuf};
 use crate::message::Kind;
 use crate::spring::Feel;
 
+/// The setting for the screen in use, whichever that is.
+pub const USED: &str = "used";
+
 /// The documented defaults, printed by `island config`.
 pub const DEFAULT_FILE: &str = include_str!("../config/default.toml");
 
@@ -213,6 +216,8 @@ pub struct Messages {
 #[serde(default, deny_unknown_fields)]
 pub struct Behaviour {
     pub place: Place,
+    /// A screen's name, or `USED`.
+    pub screen: String,
     pub visit_time: f64,
     pub pour: bool,
     pub fingers: u32,
@@ -405,6 +410,7 @@ impl Default for Behaviour {
     fn default() -> Self {
         Behaviour {
             place: Place::Last,
+            screen: USED.into(),
             visit_time: 1.5,
             pour: true,
             fingers: 4,

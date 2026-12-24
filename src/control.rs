@@ -79,6 +79,9 @@ impl App {
         if self.lost && ["open", "toggle", "type", "page"].contains(&name) {
             return Err("there is no screen to open on".into());
         }
+        if ["open", "toggle", "type", "page"].contains(&name) {
+            self.come_here();
+        }
         match name {
             "open" => self.show(true, None),
             "close" => self.show(false, None),

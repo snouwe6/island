@@ -25,7 +25,7 @@ use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
 use crate::radios::Radios;
-use crate::screens::Monitor;
+use crate::screens::{Leaving, Monitor};
 use crate::seat::{fall, panel_left, seat};
 use crate::session::Session;
 use crate::sheet::{Sheet, Tools};
@@ -151,6 +151,8 @@ pub struct App {
     placed: bool,
     /// Its piece of screen is gone and there is no other yet, see `screens.rs`.
     pub lost: bool,
+    /// On its way to another screen.
+    pub leaving: Option<Leaving>,
     /// Its outline in the last picture.
     pub shape: Shape,
     pub umbriel: Umbriel,
@@ -235,6 +237,7 @@ impl App {
             hidden: false,
             placed: false,
             lost: false,
+            leaving: None,
             shape: Shape { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
             umbriel: Umbriel::default(),
             screen: Screen::unknown(),
@@ -366,6 +369,9 @@ impl App {
     pub fn show(&mut self, open: bool, speed: Option<f64>) {
         if open && self.lost {
             return;
+        }
+        if open {
+            self.stay();
         }
         let now = self.now();
         self.forget_press();
@@ -783,8 +789,16 @@ impl App {
 
     // ── Swipes ───────────────────────────────────────────────────────────────────────────────────
 
+    /// Fingers are moving it, or about to.
+    pub fn is_held(&self) -> bool {
+        self.swipe.is_some() || self.push.is_some() || self.touch.is_some()
+    }
+
     pub fn swipe_begins(&mut self, fingers: u32) {
         let ours = fingers > 0 && fingers == self.config.behaviour.fingers && !self.lost;
+        if ours {
+            self.come_here();
+        }
         let distance = self.config.behaviour.swipe_distance;
         self.swipe = ours.then(|| Pull::swipe(self.motion.open.value, distance));
     }
@@ -877,9 +891,10 @@ impl App {
             return;
         }
         if self.here.is_empty()
-            && let Some(screen) = self.umbriel.screens.first()
+            && let Some(first) = self.umbriel.screens.first()
         {
-            self.here = screen.name.clone();
+            // The compositor puts it on the one in use.
+            self.here = self.umbriel.screen_in_use.clone().unwrap_or_else(|| first.name.clone());
         }
         self.move_to_seat();
         self.draw();
@@ -918,7 +933,7 @@ impl App {
         };
         let seat = seat(window, sit_on, &self.screen, self.layout.clock, self.layout.top);
         self.hidden = seat.hidden && !self.is_open();
-        if self.placed && self.is_open() {
+        if self.placed && (self.is_open() || self.is_going()) {
             return;
         }
         if self.placed {
@@ -945,7 +960,9 @@ impl App {
     fn open_fall_sheet(&mut self) {
         let lowest = self.drops.iter().map(|d| d.from.1.max(d.to.1)).fold(0.0, f64::max) + 48.0;
         let (width, height) = (self.screen.width, lowest.min(self.screen.height));
-        let sheet = Sheet::new(&self.tools, &self.qh, FALL, "island-fall", width, height, self.main.scale);
+        let here = self.monitors.iter().find(|m| m.name == self.here).map(|m| &m.output);
+        let (name, size) = ((FALL, "island-fall"), (width, height));
+        let sheet = Sheet::new(&self.tools, &self.qh, name, here, size, self.main.scale);
         sheet.accept_input(&self.tools, &self.qh, None);
         sheet.surface.commit();
         self.falling = Some(sheet);
@@ -1169,7 +1186,7 @@ impl App {
         if let Some(at) = self.input.close_at {
             if now >= at {
                 self.input.close_at = None;
-                if self.swipe.is_some() || self.push.is_some() || self.touch.is_some() {
+                if self.is_held() {
                     self.input.close_at = Some(now + 0.1); // not from under the fingers
                 } else if self.is_open() && !self.input.focused {
                     self.show(false, None);
@@ -1196,6 +1213,7 @@ impl App {
             self.end_message();
         }
         next = next.min(self.messages.next());
+        next = next.min(self.screen_alarm(now));
         next = next.min(self.music_alarm(now));
         next = next.min(self.notice_alarm(now));
         next = next.min(self.session_alarm(now));

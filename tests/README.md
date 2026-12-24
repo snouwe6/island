@@ -33,6 +33,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `month.py` | the calendar: its doors, keys, pointer and fingers, over the ends of months and years. Python's own dates say what is right |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
 | `playing.py` | what plays, on every tab: the small player beside the clock, its button, where it leads, a finger, a timer and the volume in the same place, settings |
+| `two_screens.py` | the island goes along to the screen in use, but not while it is open or being read; a fixed screen |
 | `day.py` | everything at once, again and again: no crash, no growing memory, files or threads, stillness at rest. Runs for hours if asked |
 | `screens.py` | screens that come and go: on to another one, waiting without any, back again, started without one, another size |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |

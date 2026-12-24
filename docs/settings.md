@@ -113,6 +113,8 @@ The words are in Inter, or in the font you set under `[font]`. Letters it lacks,
 
 The panel itself stays where it is while it is open. A new choice shows when it closes.
 
+With several screens the island is on the one in use: go to another one, and after a moment the clock comes along. Open it by a key or a swipe, and it opens in front of you at once. It does not leave while it is open, shows a message or has the pointer on it. To keep it on one screen, write its name: `screen = "DP-1"`, as `umbriel outputs` calls it. While that one is unplugged it is on the one in use.
+
 ## Volume and brightness
 
 When the volume or the brightness changes, the clock becomes a bar for a moment, whoever changed it: a key, another program, or a knob on a headset.

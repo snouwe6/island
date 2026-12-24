@@ -98,6 +98,7 @@ line = true              # a thin line under the resting clock, as long as the p
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
                          # or "last": the one you chose last in the panel
+screen = "used"          # with several screens: the one in "used", or always the same, like "DP-1"
 visit_time = 1.5         # seconds it stays on a new window when place is "visit"
 pour = true              # windows fall out of the island (needs umbriel/pour, see docs/umbriel.md)
 fingers = 4              # swipe down with this many fingers to open; 0 is off

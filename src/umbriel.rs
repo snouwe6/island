@@ -66,6 +66,8 @@ pub struct Umbriel {
     /// The first list has come.
     known: bool,
     pub screens: Vec<Screen>,
+    /// The name of the screen in use, also when no window is on it.
+    pub screen_in_use: Option<String>,
 }
 
 fn path() -> String {
@@ -268,6 +270,8 @@ impl Umbriel {
         match v["event"].as_str() {
             Some("outputs") => {
                 self.screens = data.iter().filter_map(screen).collect();
+                let used = data.iter().find(|s| s["focused"] == true);
+                self.screen_in_use = used.and_then(|s| Some(s["name"].as_str()?.into()));
                 news.push(News::Screens);
             }
             Some("windows") => {

@@ -149,10 +149,8 @@ click(*tab("programs"))
 until(lambda: state()["page"] == "programs")
 
 time.sleep(1)
-frames, minute = state()["drawn"], time.time() // 60
-time.sleep(4)
-drawn = state()["drawn"] - frames - (time.time() // 60 != minute)
-check("it costs nothing at rest", drawn <= 0, drawn)
+drawn = drawn_at_rest(4)
+check("nothing is drawn at rest", not drawn, drawn)
 
 # With a timer the artist gives way.
 island("timer", "5 min tea")

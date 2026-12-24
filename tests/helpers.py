@@ -225,6 +225,27 @@ def processor_time(process):
     return (int(numbers[11]) + int(numbers[12])) * 10
 
 
+def drawn_at_rest(seconds):
+    """Every picture drawn in this time, and what was different in it. A new minute may draw one."""
+    def flat(values, at=""):
+        parts = (flat(v, f"{at}{k}.") if isinstance(v, dict) else {at + k: v} for k, v in values.items())
+        return {k: v for part in parts for k, v in part.items()}
+    seen, last, end = [], flat(state()), time.time() + seconds
+    minute, may = time.time() // 60, 1
+    while time.time() < end:
+        time.sleep(0.05)
+        now = flat(state())
+        if now["drawn"] != last["drawn"]:
+            pictures = now["drawn"] - last["drawn"]
+            if may and time.time() // 60 != minute:
+                pictures, may = pictures - 1, 0
+            if pictures:
+                changed = {k: (last.get(k), v) for k, v in now.items() if last.get(k) != v}
+                seen.append((time.strftime("%T"), changed))
+        last = now
+    return seen
+
+
 def largest_memory(process, count=4):
     """The largest pieces of what `own_memory` counts, with their names: for the message when it grew."""
     pieces, name = {}, ""

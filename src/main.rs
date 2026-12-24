@@ -35,6 +35,7 @@ mod players;
 mod post;
 mod pull;
 mod radios;
+mod screens;
 mod seat;
 mod session;
 mod sheet;
@@ -67,6 +68,7 @@ use wayland_client::{Connection, EventQueue, QueueHandle};
 use app::{App, MAIN};
 use config::Config;
 use fingers::Fingers;
+use screens::Monitor;
 use sheet::{Sheet, Tools};
 use watch::Watch;
 
@@ -137,8 +139,8 @@ fn run() {
     // Hear from Umbriel first, so the island starts in the right place.
     app.umbriel.connect();
     let _ = queue.roundtrip(&mut app);
-    if let [(_, only)] = &app.outputs[..] {
-        app.here = only.clone();
+    if let [only] = &app.monitors[..] {
+        app.here = only.name.clone();
     }
 
     wait_and_act(&mut app, &connection, &mut queue, &listener);
@@ -178,7 +180,8 @@ fn start(globals: &GlobalList, qh: &QueueHandle<App>) -> App {
     app.input.cursor_manager = globals.bind(qh, 1..=1, ()).ok();
     let screens = globals.contents().clone_list();
     for screen in screens.iter().filter(|g| g.interface == "wl_output" && g.version >= 4) {
-        app.outputs.push((globals.registry().bind(screen.name, 4, qh, ()), String::new()));
+        let output = globals.registry().bind(screen.name, 4, qh, ());
+        app.monitors.push(Monitor { number: screen.name, output, name: String::new() });
     }
     app.notices.seat = globals.bind(qh, 1..=5, ()).ok();
     app.notices.idler = globals.bind(qh, 1..=2, ()).ok();

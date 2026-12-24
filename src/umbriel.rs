@@ -51,6 +51,8 @@ pub enum News {
     Closed(Window),
     /// Something about the windows is different.
     Moved,
+    /// A screen came, went, or has another size.
+    Screens,
 }
 
 #[derive(Default)]
@@ -266,6 +268,7 @@ impl Umbriel {
         match v["event"].as_str() {
             Some("outputs") => {
                 self.screens = data.iter().filter_map(screen).collect();
+                news.push(News::Screens);
             }
             Some("windows") => {
                 let new: Vec<Window> = data.iter().filter_map(window).collect();
@@ -328,6 +331,7 @@ mod tests {
                 News::Opened(w) => format!("+{}", w.id),
                 News::Closed(w) => format!("-{}", w.id),
                 News::Moved => "~".into(),
+                News::Screens => "#".into(),
             })
             .collect()
     }

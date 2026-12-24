@@ -223,3 +223,15 @@ def processor_time(process):
     """Milliseconds used since it started."""
     numbers = open(f"/proc/{process.pid}/stat").read().rsplit(")", 1)[1].split()
     return (int(numbers[11]) + int(numbers[12])) * 10
+
+
+def largest_memory(process, count=4):
+    """The largest pieces of what `own_memory` counts, with their names: for the message when it grew."""
+    pieces, name = {}, ""
+    for line in open(f"/proc/{process.pid}/smaps"):
+        words = line.split()
+        if not words[0].endswith(":"):
+            name = " ".join([words[0], *words[5:]])
+        elif "memfd:" not in name and words[0] in ("Private_Dirty:", "Swap:"):
+            pieces[name] = pieces.get(name, 0) + int(words[1])
+    return [f"{size} kB {name}" for name, size in sorted(pieces.items(), key=lambda p: -p[1])[:count]]

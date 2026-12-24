@@ -6,7 +6,6 @@
 use std::time::Instant;
 
 use wayland_client::QueueHandle;
-use wayland_client::protocol::wl_output::WlOutput;
 
 use crate::battery::{Battery, Power};
 use crate::brightness::Brightness;
@@ -26,6 +25,7 @@ use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
 use crate::radios::Radios;
+use crate::screens::Monitor;
 use crate::seat::{fall, panel_left, seat};
 use crate::session::Session;
 use crate::sheet::{Sheet, Tools};
@@ -149,16 +149,18 @@ pub struct App {
     visit: Option<Visit>,
     pub hidden: bool,
     placed: bool,
+    /// Its piece of screen is gone and there is no other yet, see `screens.rs`.
+    pub lost: bool,
     /// Its outline in the last picture.
     pub shape: Shape,
     pub umbriel: Umbriel,
     /// The screen it is on, and that screen's name.
-    screen: Screen,
+    pub screen: Screen,
     pub here: String,
-    pub outputs: Vec<(WlOutput, String)>,
+    pub monitors: Vec<Monitor>,
 
     // The pieces of screen it is drawn on.
-    tools: Tools,
+    pub tools: Tools,
     pub qh: QueueHandle<App>,
     pub main: Sheet,
     margins: (i32, i32),
@@ -232,11 +234,12 @@ impl App {
             visit: None,
             hidden: false,
             placed: false,
+            lost: false,
             shape: Shape { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
             umbriel: Umbriel::default(),
             screen: Screen::unknown(),
             here: String::new(),
-            outputs: vec![],
+            monitors: vec![],
             tools,
             qh,
             main,
@@ -361,6 +364,9 @@ impl App {
 
     /// Open or close. `speed` is what the fingers gave it, in openings per second.
     pub fn show(&mut self, open: bool, speed: Option<f64>) {
+        if open && self.lost {
+            return;
+        }
         let now = self.now();
         self.forget_press();
         if let Some(speed) = speed {
@@ -778,7 +784,7 @@ impl App {
     // ── Swipes ───────────────────────────────────────────────────────────────────────────────────
 
     pub fn swipe_begins(&mut self, fingers: u32) {
-        let ours = fingers > 0 && fingers == self.config.behaviour.fingers;
+        let ours = fingers > 0 && fingers == self.config.behaviour.fingers && !self.lost;
         let distance = self.config.behaviour.swipe_distance;
         self.swipe = ours.then(|| Pull::swipe(self.motion.open.value, distance));
     }
@@ -853,6 +859,7 @@ impl App {
                 }
                 News::Opened(_) | News::Closed(_) => {}
                 News::Moved => self.move_to_seat(),
+                News::Screens => self.screens_changed(),
             }
         }
         if !self.drops.is_empty() && self.falling.is_none() {
@@ -866,7 +873,7 @@ impl App {
 
     /// Before Umbriel has said where the screens are there is no place to be. After a moment, guess.
     pub fn place_if_needed(&mut self) {
-        if self.placed || (self.umbriel.screens.is_empty() && self.now() < 0.3) {
+        if self.placed || self.lost || (self.umbriel.screens.is_empty() && self.now() < 0.3) {
             return;
         }
         if self.here.is_empty()
@@ -876,6 +883,20 @@ impl App {
         }
         self.move_to_seat();
         self.draw();
+    }
+
+    /// The next place is on another screen, or this one is different: go there at once, do not glide.
+    pub fn settle_anew(&mut self) {
+        self.placed = false;
+        self.margins = (i32::MIN, 0);
+    }
+
+    /// No finger, button or drop goes on with what it was doing.
+    pub fn let_go_of_everything(&mut self) {
+        self.finger_cancelled();
+        self.forget_held();
+        (self.swipe, self.push) = (None, None);
+        self.drops.clear();
     }
 
     pub fn is_placed(&self) -> bool {
@@ -1085,7 +1106,7 @@ impl App {
         let message = self.messages.shown().is_some() || self.motion.message.moving;
         let notice = self.notices.stage.shown().is_some() || self.motion.notice.moving;
         let urgent = notice && self.notices.card.as_ref().is_some_and(|c| c.urgent);
-        self.hidden && !(message && self.messages.is_on_top()) && !urgent
+        self.lost || self.hidden && !(message && self.messages.is_on_top()) && !urgent
     }
 
     /// Put the piece of screen where the island is, and say where on it the island goes.
@@ -1193,8 +1214,8 @@ impl App {
             }
         }
 
-        if self.umbriel.fd().is_none() || !self.placed {
-            next = next.min(now + if self.placed { 1.0 } else { 0.05 });
+        if self.umbriel.fd().is_none() || !(self.placed || self.lost) {
+            next = next.min(now + if self.placed || self.lost { 1.0 } else { 0.05 });
         }
         if self.icons_are_coming() || self.words.as_ref().is_some_and(|w| w.are_coming()) {
             next = next.min(now + 0.016);

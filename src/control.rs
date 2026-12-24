@@ -76,6 +76,9 @@ impl App {
 
     fn try_call(&mut self, line: &str) -> Result<String, String> {
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+        if self.lost && ["open", "toggle", "type", "page"].contains(&name) {
+            return Err("there is no screen to open on".into());
+        }
         match name {
             "open" => self.show(true, None),
             "close" => self.show(false, None),

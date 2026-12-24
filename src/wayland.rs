@@ -37,6 +37,7 @@ use crate::app::{App, FALL, MAIN};
 use crate::clock;
 use crate::message::Kind;
 use crate::page::Page;
+use crate::screens::Monitor;
 use crate::sheet::Sheet;
 
 /// The left button, as Linux numbers it.
@@ -125,6 +126,13 @@ impl Input {
             sheet.layer.set_keyboard_interactivity(wanted);
             sheet.surface.commit();
         }
+    }
+
+    /// The piece of screen is gone. A new one starts without the keyboard and the pointer.
+    pub fn forget_surface(&mut self) {
+        (self.focused, self.firm, self.over) = (false, false, false);
+        (self.held, self.cursor, self.close_at) = (None, None, None);
+        self.asked = KeyboardInteractivity::None;
     }
 
     /// The pointer left. If the keyboard is not here either, nobody is using the panel.
@@ -425,7 +433,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
-    /// A screen was plugged in.
+    /// A screen was plugged in, or is gone.
     fn event(
         app: &mut Self,
         registry: &wl_registry::WlRegistry,
@@ -434,11 +442,21 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global { name, interface, version } = event
-            && interface == "wl_output"
-            && version >= 4
-        {
-            app.outputs.push((registry.bind(name, 4, qh, ()), String::new()));
+        match event {
+            wl_registry::Event::Global { name, interface, version }
+                if interface == "wl_output" && version >= 4 =>
+            {
+                let output = registry.bind(name, 4, qh, ());
+                app.monitors.push(Monitor { number: name, output, name: String::new() });
+                app.look_for_screen();
+            }
+            wl_registry::Event::GlobalRemove { name } => {
+                if let Some(i) = app.monitors.iter().position(|m| m.number == name) {
+                    app.monitors.swap_remove(i).output.release();
+                    app.look_for_screen();
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -453,9 +471,9 @@ impl Dispatch<wl_output::WlOutput, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         if let wl_output::Event::Name { name } = event
-            && let Some(known) = app.outputs.iter_mut().find(|o| o.0 == *output)
+            && let Some(known) = app.monitors.iter_mut().find(|m| m.output == *output)
         {
-            known.1 = name;
+            known.name = name;
         }
     }
 }
@@ -472,12 +490,9 @@ impl Dispatch<WlSurface, u32> for App {
     ) {
         if let wl_surface::Event::Enter { output } = event
             && *id == MAIN
-            && let Some((_, name)) = app.outputs.iter().find(|o| o.0 == output)
-            && app.here != *name
+            && let Some(monitor) = app.monitors.iter().find(|m| m.output == output)
         {
-            app.here = name.clone();
-            app.move_to_seat();
-            app.draw();
+            app.is_on(monitor.name.clone());
         }
     }
 }
@@ -502,7 +517,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, u32> for App {
                     app.draw_fall();
                 }
             }
-            zwlr_layer_surface_v1::Event::Closed if *id == MAIN => app.quit = true,
+            zwlr_layer_surface_v1::Event::Closed if *id == MAIN => app.lose_screen(),
             zwlr_layer_surface_v1::Event::Closed => app.stop_falling(),
             _ => {}
         }

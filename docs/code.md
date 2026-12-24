@@ -68,6 +68,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `fingers.rs` | Swipes from the touchpad |
 | `touch.rs` | A finger on the touchscreen: tap, pull, the list, bars, songs |
 | `watch.rs` | Notices changed files |
+| `screens.rs` | What happens when the screen goes away: on to another one, or wait |
 | `sheet.rs` | A piece of screen to draw on |
 | `paint.rs` | Shapes and pictures |
 | `text.rs` | Fonts, words and figures |

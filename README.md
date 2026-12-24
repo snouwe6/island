@@ -37,6 +37,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | join a network, connect a headset | the tabs Wi-Fi and Bluetooth, or Ctrl+N and Ctrl+B |
 | choose where the sound comes out | the tab Sound, or Ctrl+S |
 | lock, sleep, restart | type it |
+| see the calendar, or how far away a day is | click the date, or Ctrl+D |
 | set a timer | type `10 min` or `tea 4 min` |
 | pause, jump in a song | the player on the tab Sound |
 | go to the program that plays | click the cover or the song's name, or Ctrl+O |

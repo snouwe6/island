@@ -128,6 +128,22 @@ pub struct Clock {
     pub width: f64,
     pub height: f64,
     pub top: f64,
+    pub week: Week,
+}
+
+/// The day a week begins with.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Week {
+    Monday,
+    Sunday,
+}
+
+impl Week {
+    /// As a number; Sunday is 0.
+    pub fn begins(self) -> i64 {
+        (self == Week::Monday).into()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -297,7 +313,7 @@ impl Default for Music {
 
 impl Default for Clock {
     fn default() -> Self {
-        Clock { style: Style::Clean, hours: 24, width: 84.0, height: 32.0, top: 6.0 }
+        Clock { style: Style::Clean, hours: 24, width: 84.0, height: 32.0, top: 6.0, week: Week::Monday }
     }
 }
 

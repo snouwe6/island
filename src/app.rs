@@ -10,6 +10,7 @@ use wayland_client::protocol::wl_output::WlOutput;
 
 use crate::battery::{Battery, Power};
 use crate::brightness::Brightness;
+use crate::calendar::Calendar;
 use crate::card;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
@@ -20,7 +21,7 @@ use crate::motion::{Feels, Motion, music_room};
 use crate::music::Music;
 use crate::notices::Notices;
 use crate::outputs::Output;
-use crate::page::{Asking, Page, Row, TabSwipe};
+use crate::page::{Asking, Page, PageSwipe, Row};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
@@ -171,7 +172,9 @@ pub struct App {
     swipe: Option<Pull>,
     push: Option<Push>,
     pub scrolled: f64,
-    pub tab_swipe: TabSwipe,
+    pub tab_swipe: PageSwipe,
+    pub calendar: Calendar,
+    pub month_swipe: PageSwipe,
 
     pub frames: Frames,
     started: Instant,
@@ -245,7 +248,9 @@ impl App {
             swipe: None,
             push: None,
             scrolled: 0.0,
-            tab_swipe: TabSwipe::default(),
+            tab_swipe: PageSwipe::default(),
+            calendar: Calendar::default(),
+            month_swipe: PageSwipe::default(),
             frames: Frames::default(),
             started: Instant::now(),
             quit: false,
@@ -276,7 +281,10 @@ impl App {
             place => place,
         };
         self.dots = self.config.clock.style == config::Style::Dots;
-        self.picker.rearrange(self.layout.places(self.is_grid()));
+        if self.page == Page::Calendar {
+            self.fill_days(); // the week may begin on another day now
+        }
+        self.picker.rearrange(self.places());
         self.place_highlight();
     }
 
@@ -382,7 +390,7 @@ impl App {
     /// Fill the panel before it shows.
     fn prepare(&mut self) {
         self.arrange_player();
-        self.picker.rearrange(self.layout.places(self.is_grid()));
+        self.picker.rearrange(self.places());
         self.place_tab(true);
         if self.picker.apps.is_empty() {
             self.picker.fill(self.everything(), &self.config.apps.hidden);
@@ -439,6 +447,9 @@ impl App {
 
     /// Move the choice. At the end the highlight knocks, so a key never seems dead.
     pub fn choose(&mut self, by: isize) {
+        if self.page == Page::Calendar {
+            return self.move_day(by);
+        }
         let now = self.now();
         let moved = self.picker.choose(by);
         self.motion.scroll.hold(self.picker.first_row() as f64);
@@ -452,6 +463,9 @@ impl App {
 
     /// Search for this text. The typing line hops along and the results come up from below.
     pub fn search(&mut self, query: String) {
+        if self.page == Page::Calendar {
+            self.turn_to(Page::Programs); // there is nothing to search among days
+        }
         let now = self.now();
         self.forget_press();
         let before = std::mem::take(&mut self.picker.found);
@@ -531,7 +545,7 @@ impl App {
     pub fn set_view(&mut self, icons: bool) {
         (self.grid, self.remembered.icons) = (icons, icons);
         self.remembered.save();
-        self.picker.rearrange(self.layout.places(self.is_grid()));
+        self.picker.rearrange(self.places());
         self.place_highlight();
         self.fetch_icons();
     }
@@ -606,7 +620,10 @@ impl App {
         if let Some(n) = self.pointed_app()
             && n != self.picker.chosen
         {
-            self.choose(n as isize - self.picker.chosen as isize);
+            match self.page {
+                Page::Calendar => self.point_at_day(n),
+                _ => self.choose(n as isize - self.picker.chosen as isize),
+            }
             self.draw();
         }
         self.point_at_player(self.pointer());
@@ -622,12 +639,14 @@ impl App {
             || self.pointed_app().is_some()
             || self.tab_at(at).is_some()
             || self.clears_messages(at)
+            || self.month_arrow_at(at).is_some()
+            || self.layout.is_date(at)
             || self.layout.user_at(at, self.users.len()).is_some()
             || self.player_at(at).is_some()
             || self.is_timer(at)
         {
             Cursor::Pointer
-        } else if self.layout.is_field(at) {
+        } else if self.layout.is_field(at) && self.page != Page::Calendar {
             Cursor::Text
         } else {
             Cursor::Default
@@ -652,6 +671,11 @@ impl App {
         }
         if !self.is_open() {
             self.show(true, None);
+        } else if let Some(way) = self.month_arrow_at(self.pointer()) {
+            self.move_month(way);
+        } else if self.layout.is_date(self.pointer()) {
+            self.turn_to(Page::Calendar);
+            self.go_to_day(clock::today()); // the way back to it, if the calendar was open already
         } else if let Some(page) = self.tab_at(self.pointer()) {
             self.turn_to(page);
         } else if self.clears_messages(self.pointer()) {
@@ -666,7 +690,10 @@ impl App {
             }
         } else if let Some(n) = self.pointed_app() {
             self.forget_password(); // a row was meant, not the field
-            self.choose(n as isize - self.picker.chosen as isize);
+            match self.page {
+                Page::Calendar => self.point_at_day(n),
+                _ => self.choose(n as isize - self.picker.chosen as isize),
+            }
             self.launch();
         }
         self.show_cursor();
@@ -677,6 +704,11 @@ impl App {
     pub fn forget_held(&mut self) {
         (self.dragged, self.music.held) = (None, None);
         self.draw();
+    }
+
+    /// The two arrows beside the calendar's field: a month back or on.
+    fn month_arrow_at(&self, at: (f64, f64)) -> Option<isize> {
+        self.layout.month_arrow_at(at).filter(|_| self.is_open() && self.page == Page::Calendar)
     }
 
     /// The words "Clear all" are here.
@@ -715,6 +747,9 @@ impl App {
             }
             if self.tab_at(self.pointer()).is_some() {
                 return self.swipe_tabs(by);
+            }
+            if self.page == Page::Calendar && self.picker.places.is_below_top(self.pointer().1) {
+                return self.swipe_month(by);
             }
             if self.picker.places.is_below_top(self.pointer().1) {
                 let rows = steps(&mut self.scrolled, by, self.picker.places.scroll);
@@ -992,6 +1027,8 @@ impl App {
             hint: &self.field_hint(),
             tabs: &self.tabs(),
             clears: self.has_messages(),
+            week: self.config.clock.week,
+            today: clock::today(),
             tinted: self.tinted,
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,

@@ -25,6 +25,8 @@ const FOOTER: f64 = 62.0;
 const TABS: f64 = 46.0;
 /// Between the tabs and the panel's lower edge.
 const BELOW_TABS: f64 = 9.0;
+/// Height of the names of the days, above the calendar.
+const WEEK_NAMES: f64 = 24.0;
 /// Room for a word at the right end of the search field.
 const BESIDE_FIELD: f64 = 70.0;
 /// How much wider the clock gets under the pointer, to show the date.
@@ -381,6 +383,36 @@ impl Layout {
     pub fn along_row(&self, x: f64) -> f64 {
         let (from, to) = self.row_bar();
         ((x - from) / (to - from)).clamp(0.0, 1.0)
+    }
+
+    /// The days of the calendar: seven beside each other, six weeks, below the names of the days.
+    pub fn month(&self) -> Places {
+        Places {
+            top: PLACES_TOP + WEEK_NAMES,
+            columns: 7,
+            rows: 6,
+            width: (self.panel.0 - 2.0 * GAP) / 7.0,
+            height: (self.panel.1 - PLACES_TOP - FOOTER - WEEK_NAMES) / 6.0,
+            scroll: 40.0,
+        }
+    }
+
+    /// Middle of the arrows for the month before and the next one, in the field.
+    pub fn month_arrows(&self) -> [f64; 2] {
+        [self.panel.0 - EDGE - 40.0, self.panel.0 - EDGE - 8.0]
+    }
+
+    /// -1 for the one that goes back, 1 for the other.
+    pub fn month_arrow_at(&self, (x, y): (f64, f64)) -> Option<isize> {
+        let [back, on] = self.month_arrows();
+        let near = |middle: f64| self.is_field((x, y)) && (x - middle).abs() <= 16.0;
+        if near(back) { Some(-1) } else { near(on).then_some(1) }
+    }
+
+    /// The day and the date, at the right of the time.
+    pub fn is_date(&self, (x, y): (f64, f64)) -> bool {
+        (self.panel.0 - EDGE - BESIDE_DATE..self.panel.0 - GAP).contains(&x)
+            && (18.0..FIELD.0 - 8.0).contains(&y)
     }
 
     /// The words at the right end of the search field.

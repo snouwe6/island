@@ -16,8 +16,8 @@ impl Now {
     }
 }
 
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS: [&str; 12] = [
+pub const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+pub const MONTHS: [&str; 12] = [
     "January",
     "February",
     "March",
@@ -65,6 +65,12 @@ fn local(at: i64) -> libc::tm {
         libc::localtime_r(&at, &mut t);
         t
     }
+}
+
+/// Counts days since 1 January 1970, as the calendar on the wall does.
+pub fn today() -> i64 {
+    let now = seconds();
+    (now + local(now).tm_gmtoff).div_euclid(86_400)
 }
 
 /// Counts minutes. Another number means that the clock shows another time.

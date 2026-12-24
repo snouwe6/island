@@ -175,6 +175,8 @@ impl App {
             "keyboard": self.input.focused,
             "page": format!("{:?}", self.page).to_lowercase(),
             "tabs": self.tabs().iter().map(|p| format!("{p:?}").to_lowercase()).collect::<Vec<_>>(),
+            "day": self.day_for_scripts(),
+            "says": self.day_for_scripts().map(|_| self.day_in_words()),
             // Never a password.
             "query": if self.asking.is_some() { "" } else { &self.picker.query },
             "asking": self.asking.as_ref().map(|a| &a.name),

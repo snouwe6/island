@@ -312,6 +312,35 @@ impl Canvas<'_> {
             self.body(from(x, dx), from(middle, dy), side, side, side * 0.3, c, a);
         }
     }
+    /// A leaf of a calendar: a frame with its rings, a line below them and one day.
+    pub fn leaf(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut lines = PathBuilder::new();
+        let corners = [(-6.4, -5.2), (6.4, -5.2), (6.4, 6.8), (-6.4, 6.8)];
+        for (n, (dx, dy)) in corners.into_iter().enumerate() {
+            let (px, py) = at(dx, dy);
+            if n == 0 { lines.move_to(px, py) } else { lines.line_to(px, py) }
+        }
+        lines.close();
+        for (from, to) in
+            [((-6.4, -1.4), (6.4, -1.4)), ((-3.0, -7.4), (-3.0, -4.0)), ((3.0, -7.4), (3.0, -4.0))]
+        {
+            let (from, to) = (at(from.0, from.1), at(to.0, to.1));
+            lines.move_to(from.0, from.1);
+            lines.line_to(to.0, to.1);
+        }
+        self.line(lines, 1.5 * u, c, a);
+        self.dot(x + 2.8 * u, middle + 3.0 * u, 1.5 * u, c, a);
+    }
+    /// An arrow without a tail, `half` its height; a negative one points to the left.
+    pub fn arrow(&mut self, x: f64, middle: f64, half: f64, c: Rgb, a: f64) {
+        let mut b = PathBuilder::new();
+        b.move_to((x - half * 0.5) as f32, (middle - half.abs()) as f32);
+        b.line_to((x + half * 0.5) as f32, middle as f32);
+        b.line_to((x - half * 0.5) as f32, (middle + half.abs()) as f32);
+        self.line(b, 1.8, c, a);
+    }
     /// Two lines with a knob on each, for settings.
     pub fn sliders(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

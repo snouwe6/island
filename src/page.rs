@@ -7,7 +7,9 @@
 use crate::app::App;
 use crate::apps::App as Program;
 use crate::bluetooth::{self, Bluetooth};
+use crate::calendar::Calendar;
 use crate::clock;
+use crate::layout::Places;
 use crate::message::{Kind, Tone};
 use crate::network::{self, Lock, Network, Radio, Trouble};
 use crate::notice::Notice;
@@ -26,13 +28,21 @@ pub enum Page {
     /// What plays, and where it comes out.
     Sound,
     Messages,
+    Calendar,
     Settings,
 }
 
 impl Page {
     /// In the order of the tabs.
-    pub const ALL: [Page; 6] =
-        [Page::Programs, Page::Sound, Page::Network, Page::Bluetooth, Page::Messages, Page::Settings];
+    pub const ALL: [Page; 7] = [
+        Page::Programs,
+        Page::Sound,
+        Page::Network,
+        Page::Bluetooth,
+        Page::Messages,
+        Page::Calendar,
+        Page::Settings,
+    ];
 
     /// What functions call it, and what stands on its tab.
     pub fn names(self) -> (&'static str, &'static str) {
@@ -42,6 +52,7 @@ impl Page {
             Page::Network => ("wifi", "Wi-Fi"),
             Page::Bluetooth => ("bluetooth", "Bluetooth"),
             Page::Messages => ("messages", "Messages"),
+            Page::Calendar => ("calendar", "Calendar"),
             Page::Settings => ("settings", "Settings"),
         }
     }
@@ -87,6 +98,8 @@ pub enum Act {
     /// To the program that sent this notification.
     Message(u32),
     Set(Setting),
+    /// Go to this day and its month.
+    Day(i64),
     #[default]
     Nothing,
 }
@@ -103,7 +116,7 @@ pub struct Row {
     pub bright: bool,
     pub act: Act,
     /// The same row after news has this name again, also when it says and does something else.
-    key: String,
+    pub key: String,
 }
 
 fn radio_row(name: &str, radio: Radio, act: Act) -> Row {
@@ -311,12 +324,20 @@ fn setting_rows(icons: bool, tinted: bool, place: &str, dots: bool) -> Vec<Row> 
     ]
 }
 
+/// Days lower than this cannot be hit with a finger, or read. Then the panel is too low for a calendar.
+const SMALLEST_DAY: f64 = 24.0;
+
 impl App {
     /// The tabs, in the order of the settings. The programs are always there: they are the way back.
     pub fn tabs(&self) -> Vec<Page> {
         let mut tabs: Vec<Page> = vec![];
         for page in self.config.panel.tabs.iter().filter(|_| self.config.panel.pages) {
-            if !tabs.contains(page) && (*page != Page::Messages || self.config.notifications.enabled) {
+            let has_use = match page {
+                Page::Messages => self.config.notifications.enabled,
+                Page::Calendar => self.layout.month().height >= SMALLEST_DAY,
+                _ => true,
+            };
+            if has_use && !tabs.contains(page) {
                 tabs.push(*page);
             }
         }
@@ -366,6 +387,14 @@ impl App {
         self.grid && self.page == Page::Programs
     }
 
+    /// Where the rows, icons or days of this page are.
+    pub fn places(&self) -> Places {
+        match self.page {
+            Page::Calendar => self.layout.month(),
+            _ => self.layout.places(self.is_grid()),
+        }
+    }
+
     /// Show another page. The panel keeps its size and its place.
     pub fn turn_to(&mut self, page: Page) {
         if page == self.page {
@@ -380,6 +409,9 @@ impl App {
         self.place_tab(false);
         self.watch(true);
         self.picker.query.clear();
+        if page == Page::Calendar {
+            self.calendar = Calendar::at(clock::today());
+        }
         self.rows = self.page_rows();
         self.picker.apps = match page {
             Page::Programs => vec![],
@@ -389,7 +421,10 @@ impl App {
             self.picker.fill(self.everything(), &self.config.apps.hidden);
         }
         self.picker.search();
-        self.picker.rearrange(self.layout.places(self.is_grid()));
+        if page == Page::Calendar {
+            self.fill_days();
+        }
+        self.picker.rearrange(self.places());
         self.choose_newest();
         self.place_highlight();
         self.motion.caret.hold(0.0);
@@ -413,13 +448,13 @@ impl App {
         (self.page, self.rows) = (Page::Programs, vec![]);
         // The player stays until the panel is shut: the cover travels from there to the clock.
         self.forget_pictures();
-        self.picker.rearrange(self.layout.places(self.is_grid()));
+        self.picker.rearrange(self.places());
     }
 
     /// Let the radios look around only while somebody can see it.
     fn watch(&mut self, yes: bool) {
         let looked = match self.page {
-            Page::Programs | Page::Sound | Page::Settings => return,
+            Page::Programs | Page::Sound | Page::Calendar | Page::Settings => return,
             Page::Messages => return self.look_at_messages(yes),
             Page::Network => self.radios.ask_network(network::Wish::Watch(yes)),
             Page::Bluetooth => self.radios.ask_bluetooth(bluetooth::Wish::Watch(yes)),
@@ -439,6 +474,7 @@ impl App {
                 let outputs = output_rows(&self.sound_outputs, &self.radios.blue);
                 volume.into_iter().chain(outputs).collect()
             }
+            Page::Calendar => self.days(),
             Page::Settings => setting_rows(self.grid, self.tinted, self.place.names().1, self.dots),
             Page::Messages => {
                 let list = self.notices.stage.list();
@@ -505,6 +541,10 @@ impl App {
             }
             Act::Message(id) => {
                 self.open_message(id);
+                Ok(())
+            }
+            Act::Day(day) => {
+                self.go_to_day(day);
                 Ok(())
             }
             Act::Set(setting) => {
@@ -575,26 +615,27 @@ impl App {
             (None, Page::Bluetooth) => "Search devices".into(),
             (None, Page::Sound) => "Search outputs".into(),
             (None, Page::Messages) => "Search messages".into(),
+            (None, Page::Calendar) => self.day_in_words(),
             (None, Page::Settings) => "Search settings".into(),
         }
     }
 }
 
-/// A swipe over the tabs: far enough turns one page, and then nothing until the fingers rest.
+/// A swipe over the tabs or the calendar: far enough turns one page, and then nothing until the fingers rest.
 #[derive(Default)]
-pub struct TabSwipe {
+pub struct PageSwipe {
     gone: f64,
     turned: Option<f64>,
     last: f64,
 }
 
-impl TabSwipe {
+impl PageSwipe {
     /// Finger travel for one page, and how long the fingers have to rest before the next one.
     const FAR: f64 = 24.0;
     const REST: f64 = 0.2;
 
     /// 1 for the next page, -1 for the one before.
-    fn add(&mut self, by: f64, wheel: bool, now: f64) -> Option<isize> {
+    pub fn add(&mut self, by: f64, wheel: bool, now: f64) -> Option<isize> {
         let since = if wheel { self.turned.unwrap_or(self.last) } else { self.last };
         if now - since > Self::REST {
             (self.gone, self.turned) = (0.0, None);
@@ -632,7 +673,7 @@ mod tests {
 
     #[test]
     fn one_swipe_over_the_tabs_is_one_page() {
-        let mut s = TabSwipe::default();
+        let mut s = PageSwipe::default();
         let mut moves = |from: f64, by: f64, wheel: bool, every: f64| -> Vec<isize> {
             (0..20).filter_map(|n| s.add(by, wheel, from + n as f64 * every)).collect()
         };

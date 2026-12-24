@@ -34,6 +34,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 use xkbcommon::xkb;
 
 use crate::app::{App, FALL, MAIN};
+use crate::clock;
 use crate::message::Kind;
 use crate::page::Page;
 use crate::sheet::Sheet;
@@ -321,8 +322,15 @@ impl App {
         let shift = state.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
         let row = self.picker.places.columns as isize;
         let page = row * self.picker.places.rows as isize;
+        let days = self.page == Page::Calendar && !ctrl;
         match key {
             KEY_Escape => self.back(),
+            KEY_Right if days => self.move_day(1),
+            KEY_Left if days => self.move_day(-1),
+            KEY_Page_Down if days => self.move_month(1),
+            KEY_Page_Up if days => self.move_month(-1),
+            KEY_Home | KEY_Return | KEY_KP_Enter if days => self.go_to_day(clock::today()),
+            KEY_BackSpace if days => {}
             KEY_Return | KEY_KP_Enter => self.enter(),
             KEY_ISO_Left_Tab | KEY_Page_Up if ctrl => self.turn(-1, true),
             KEY_Tab if ctrl && shift => self.turn(-1, true),
@@ -343,6 +351,7 @@ impl App {
             KEY_Page_Down => self.choose(page),
             KEY_Page_Up => self.choose(-page),
             KEY_BackSpace => self.erase(ctrl),
+            KEY_d if ctrl => self.turn_to(Page::Calendar),
             KEY_n if ctrl => self.turn_to(Page::Network),
             KEY_b if ctrl => self.turn_to(Page::Bluetooth),
             KEY_s if ctrl => self.turn_to(Page::Sound),
@@ -354,7 +363,7 @@ impl App {
             KEY_i if ctrl => self.set_view(!self.grid),
             KEY_p if ctrl => self.set_place(self.place.next()),
             KEY_t if ctrl => self.set_tint(!self.tinted),
-            _ if !ctrl && !text.is_empty() && !text.chars().any(char::is_control) => {
+            _ if !ctrl && !days && !text.is_empty() && !text.chars().any(char::is_control) => {
                 self.search(format!("{}{text}", self.picker.query));
             }
             _ => return,

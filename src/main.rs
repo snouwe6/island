@@ -9,6 +9,7 @@ mod battery;
 mod bluetooth;
 mod brightness;
 mod bus;
+mod calendar;
 mod card;
 mod clock;
 mod config;

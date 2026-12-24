@@ -218,6 +218,21 @@ Type a time in the search field: `10 min`, `1h 20m`, `90s`, `5:30`, or with what
 
 For a key: `island msg timer 25 min focus`, and `island msg timer stop`, `pause` or `resume`, with the name if there are several.
 
+## Calendar
+
+Click the date on the panel, or the tab Calendar, or press Ctrl+D. The field says how far away the chosen day is: "Friday 1 January 2027, in 8 days".
+
+| To | Do |
+|---|---|
+| choose a day | point at it, or the arrows |
+| see another month | Page Up and Down, two fingers or a finger over the days, the arrows in the field, or a click on a pale day |
+| come back to today | Home, Enter, or a click on the date |
+
+- Today has a ring while another day is chosen.
+- `week = "sunday"` under `[clock]` begins the weeks on Sunday.
+- It knows no appointments. Those would need an account somewhere.
+- On a panel lower than 376 the days would be too small, so the tab is left out.
+
 ## Who listens, who watches
 
 While a program uses the microphone or a camera, or gets to see the screen, the island shows it, whatever else it is doing. Over a fullscreen window only the marks are there, and clicks go through them.
@@ -254,11 +269,11 @@ There is no keyboard on the screen yet, so searching needs a real one. On a devi
 
 ## Tabs
 
-One page for each thing: programs, sound, networks, Bluetooth, messages, and what you may want to change.
+One page for each thing: programs, sound, networks, Bluetooth, messages, the calendar, and what you may want to change.
 
 ```toml
 [panel]
-tabs = ["programs", "sound", "wifi", "bluetooth", "messages", "settings"]
+tabs = ["programs", "sound", "wifi", "bluetooth", "messages", "calendar", "settings"]
 ```
 
 - Leave out what you do not need, and put them in your own order. The programs are always there.

@@ -7,7 +7,7 @@ from helpers import *
 PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
 os.environ.update(XDG_DATA_HOME=own_programs(12), XDG_DATA_DIRS="/nowhere")
 LEFT, TOP, WIDTH, HEIGHT = 460, 6, 520, 448
-ALL = ["programs", "sound", "network", "bluetooth", "messages", "settings"]
+ALL = ["programs", "sound", "network", "bluetooth", "messages", "calendar", "settings"]
 
 
 def until(what, seconds=3):
@@ -78,7 +78,7 @@ time.sleep(0.3)
 check("over the list no page is turned", page() == "programs" and state()["chosen"] > 0, (page(), state()["chosen"]))
 
 # A finger.
-x, y = map(int, middle(5))
+x, y = map(int, middle(6))
 for words in (f"d {x} {y} 1", f"m {x + 2} {y + 2} 1.05", "u 1.1"):
     island("touch", *words.split())
 check("a tap opens a page too", turned("settings"), page())
@@ -86,8 +86,8 @@ check("a tap opens a page too", turned("settings"), page())
 # A finger along the tabs, one page however far it goes.
 for words in [f"d {x} {y} 2"] + [f"m {x + 12 * n} {y} {2 + n / 100}" for n in range(1, 12)] + ["u 2.2"]:
     island("touch", *words.split())
-check("a finger along the tabs turns one page", turned("messages"), page())
-click(*middle(5))
+check("a finger along the tabs turns one page", turned("calendar"), page())
+click(*middle(6))
 turned("settings")
 
 # Settings: what were words at the bottom.

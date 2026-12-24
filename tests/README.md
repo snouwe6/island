@@ -30,6 +30,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `scripts.py` | emoji, Japanese, Arabic and others, letters that nobody has, no fontconfig. The fonts come with `nix-shell` |
 | `session.py` | lock, sleep, restart: asking twice, held keys, a lock that nobody answers, programs in the way. `logind.py` plays logind and only writes down what it hears |
 | `timer.py` | timers: typing one, the line under the clock, the seconds on the panel, the message at the end, pausing, and a restarted island |
+| `month.py` | the calendar: its doors, keys, pointer and fingers, over the ends of months and years. Python's own dates say what is right |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |
 | `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves; the volume on its own row |

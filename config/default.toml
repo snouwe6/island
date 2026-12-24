@@ -13,6 +13,7 @@ hours = 24               # 24 or 12
 width = 84               # size of the closed island
 height = 32
 top = 6                  # distance from the top of the screen
+week = "monday"          # the calendar's weeks begin on "monday" or "sunday"
 
 [panel]
 width = 520              # size of the open island
@@ -20,7 +21,7 @@ height = 448
 corner = 28              # how round its corners are
 pages = true             # the tabs at the bottom, one for each page
 # which tabs, in this order; "programs" is always there
-tabs = ["programs", "sound", "wifi", "bluetooth", "messages", "settings"]
+tabs = ["programs", "sound", "wifi", "bluetooth", "messages", "calendar", "settings"]
 battery = true           # how full the battery is, at the top right
 
 [apps]

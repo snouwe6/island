@@ -437,6 +437,10 @@ impl App {
         if self.is_open() && self.tab_at(self.pointer()).is_some() {
             return self.swipe_tabs(by);
         }
+        if self.is_open() && self.page == Page::Calendar && self.picker.places.is_below_top(self.pointer().1)
+        {
+            return self.swipe_month(by);
+        }
         let on_player = !self.is_open() || self.layout.is_player(self.pointer());
         if !self.config.music.swipe || self.music.player.is_none() || !on_player {
             return;

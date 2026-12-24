@@ -9,9 +9,10 @@ use tiny_skia::Pixmap;
 
 use crate::apps::App;
 use crate::bars::{BARS, Levels};
+use crate::calendar;
 use crate::card::{self, Card, Part};
 use crate::clock::Now;
-use crate::config::Shown;
+use crate::config::{Shown, Week};
 use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
 use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PLAYER_HEIGHT, Touch};
@@ -48,6 +49,9 @@ pub struct View<'a> {
     pub hint: &'a str,
     /// One alone is not shown.
     pub tabs: &'a [Page],
+    /// For the calendar: how its weeks begin, and the day it is.
+    pub week: Week,
+    pub today: i64,
     /// The words "Clear all" are there.
     pub clears: bool,
     pub tinted: bool,
@@ -514,7 +518,9 @@ impl Panel<'_, '_> {
         self.header();
         self.timer();
         self.highlight();
-        if self.v.grid {
+        if self.v.page == Page::Calendar {
+            self.month();
+        } else if self.v.grid {
             self.grid();
         } else {
             self.list();
@@ -614,6 +620,9 @@ impl Panel<'_, '_> {
                 self.alpha,
             );
         }
+        if self.v.page == Page::Calendar {
+            return self.chosen_day();
+        }
         let query = self.v.field;
         if query.is_empty() {
             let room = self.right - self.x - 2.0 * EDGE - 6.0;
@@ -643,7 +652,10 @@ impl Panel<'_, '_> {
             return;
         }
         let grow = motion.pop.value.clamp(-3.0, 3.0);
-        let (x, width, height) = if self.v.grid {
+        let (x, width, height) = if self.v.page == Page::Calendar {
+            let width = places.width.min(DAY);
+            (x + (places.width - width) / 2.0, width, places.height - 2.0)
+        } else if self.v.grid {
             // As wide as the names below the icons need, or a square around the icon alone.
             let side =
                 if self.v.names { places.width - 6.0 } else { (places.width - 6.0).min(places.height - 6.0) };
@@ -795,6 +807,58 @@ impl Panel<'_, '_> {
         if !row.more.is_empty() && room - from > 40.0 {
             let more = card::shorten(self.words, &row.more, 13.0, room - from, self.c.scale);
             self.text(&more, x + from, y + 11.0, 13.0, detail);
+        }
+    }
+
+    /// In the field: which day is chosen, and the arrows for another month. Nothing is typed here.
+    fn chosen_day(&mut self) {
+        let (layout, theme) = (self.v.layout, self.v.theme);
+        let [back, on] = layout.month_arrows();
+        let says = self.words.shorten(self.v.hint, 15.0, back - 16.0 - EDGE, self.c.scale);
+        self.text(&says, EDGE, FIELD.0 + 13.0, 15.0, theme.ink);
+        let middle = self.y + FIELD.0 + FIELD.1 / 2.0;
+        for (x, way) in [(back, -1.0), (on, 1.0)] {
+            if self.fits(x + 16.0, FIELD.0 + FIELD.1) {
+                self.c.arrow(self.x + x, middle, 5.0 * way, theme.dim, self.alpha);
+            }
+        }
+    }
+
+    /// The calendar: the names of the days, and six weeks.
+    fn month(&mut self) {
+        let (v, theme) = (self.v, self.v.theme);
+        let places = v.picker.places;
+        let centred = |panel: &mut Self, text: &str, column: f64, y: f64, size: f64, colour: Rgb| {
+            let middle = places.corner(column, 0.0).0 + places.width / 2.0;
+            let left = middle - panel.words.width(text, size, panel.c.scale) / 2.0;
+            panel.text(text, left, y, size, colour);
+        };
+        for (n, name) in calendar::week_names(v.week).iter().enumerate() {
+            centred(self, name, n as f64, places.top - 19.0, 12.0, theme.dim);
+        }
+        for (n, row) in v.rows.iter().enumerate() {
+            let (column, line) = (n % places.columns, (n / places.columns) as f64);
+            let (x, y) = places.corner(column as f64, line);
+            if !self.fits(x + places.width, y + places.height) {
+                continue;
+            }
+            let chosen = self.is_chosen(column, line);
+            let is_today = row.act == Act::Day(v.today);
+            if is_today && !chosen {
+                // A ring, so it is still seen when another day is chosen.
+                let (width, height) = (places.width.min(DAY), places.height - 2.0);
+                let (left, top) = (self.x + x + (places.width - width) / 2.0, self.y + y);
+                let corner = self.inner_corner();
+                self.c.body(left, top, width, height, corner, theme.accent, self.alpha);
+                let (w, h) = (width - 3.0, height - 3.0);
+                self.c.body(left + 1.5, top + 1.5, w, h, corner - 1.5, theme.background, self.alpha);
+            }
+            let ink = match (chosen, row.bright) {
+                (true, _) => theme.on_accent,
+                (false, true) => theme.ink,
+                (false, false) => blend(theme.background, theme.dim, 0.7),
+            };
+            centred(self, &row.name, column as f64, y + places.height / 2.0 - 11.0, 15.0, ink);
         }
     }
 
@@ -1034,10 +1098,13 @@ impl Panel<'_, '_> {
                     self.c.dot(x + 6.0, middle - 6.0, 3.0, self.v.theme.accent, alpha);
                 }
             }
+            Page::Calendar => self.c.leaf(x, middle, SIZE, ink, alpha),
             Page::Settings => self.c.sliders(x, middle, SIZE, ink, alpha),
         }
     }
 }
 
+/// Width of the light behind a day.
+const DAY: f64 = 46.0;
 /// Size of the names on the tabs.
 const NAME: f64 = 12.0;

@@ -164,8 +164,8 @@ def click(x, y):
 
 def tab(name, left=460, top=6):
     """On the screen: the middle of this tab, on a panel that hangs at the top in the middle."""
-    n = ["programs", "sound", "wifi", "bluetooth", "messages", "settings"].index(name)
-    return left + 16 + 488 / 6 * (n + 0.5), top + 448 - 32
+    n = ["programs", "sound", "wifi", "bluetooth", "messages", "calendar", "settings"].index(name)
+    return left + 16 + 488 / 7 * (n + 0.5), top + 448 - 32
 
 
 def scroll(by, times, sideways=False):

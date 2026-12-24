@@ -39,6 +39,8 @@ enum Does {
     Stop,
     /// Sideways: another song, or over the tabs another page.
     Side,
+    /// Turns the calendar's months, in any direction.
+    Month,
     /// Pushes the notification with this number back into the clock.
     Fold(u32),
     /// Pushes the notification with this number out of the list.
@@ -58,12 +60,15 @@ enum On {
     Programs,
     Player,
     Tabs,
+    /// The days of the calendar.
+    Month,
     /// Anywhere else on the open panel.
     Panel,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Way {
+    Month,
     Pull,
     List,
     Side,
@@ -79,6 +84,7 @@ fn way(on: On, side: f64, down: f64) -> Option<Way> {
     }
     let sideways = side.abs() > down.abs();
     Some(match on {
+        On::Month => Way::Month,
         On::Closed | On::Player | On::Tabs if sideways => Way::Side,
         On::Message(id) if sideways => Way::Slide(id),
         On::Programs | On::Message(_) if !sideways => Way::List,
@@ -102,6 +108,8 @@ impl App {
             return;
         }
         self.input.pointer = at;
+        // A new movement, however soon after two fingers or a wheel.
+        (self.tab_swipe, self.month_swipe, self.input.wheel) = Default::default();
         let at = self.on_screen(at);
         let gliding = self.is_open() && self.motion.scroll.moving;
         self.touch = Some(Touch { id, from: at, at, does: if gliding { Does::Stop } else { Does::Rest } });
@@ -136,6 +144,7 @@ impl App {
                     Does::List(self.motion.scroll.value, Pull::scroll(0.0, self.picker.places.height))
                 }
                 Way::Side => Does::Side,
+                Way::Month => Does::Month,
                 Way::Fold => Does::Fold(self.notices.stage.shown().map_or(0, |n| n.id)),
                 Way::Slide(id) => Does::Slide(id),
                 Way::Nothing => Does::Nothing,
@@ -163,6 +172,7 @@ impl App {
                 }
             }
             Does::Side => self.scroll_sideways(-moved.0),
+            Does::Month => self.swipe_month(-moved.0 - moved.1),
             Does::Fold(id) => {
                 let id = *id;
                 let far = (on_screen.0 - touch.from.0).hypot(on_screen.1 - touch.from.1);
@@ -188,7 +198,7 @@ impl App {
             Does::Stop => self.glide(0.0),
             Does::Fold(id) => self.let_go_of_card(id),
             Does::Slide(_) => self.let_go_of_row(),
-            Does::Side | Does::Nothing => {}
+            Does::Side | Does::Month | Does::Nothing => {}
         }
     }
 
@@ -252,6 +262,8 @@ impl App {
             On::Player
         } else if let Some(id) = self.pointed_message() {
             On::Message(id)
+        } else if self.page == Page::Calendar && self.picker.places.is_below_top(at.1) {
+            On::Month
         } else if self.picker.places.at(at).is_some() {
             On::Programs
         } else {

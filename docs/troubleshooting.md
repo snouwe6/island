@@ -9,6 +9,7 @@ The island prints what goes wrong in the terminal it was started from. Start the
 | "this compositor lacks something it needs" | The island needs the Wayland extensions layer shell, viewporter and fractional scale. GNOME has no layer shell |
 | Typing does nothing | Look at `./start msg state`. `"keyboard": false` on an open panel means that another window has the keyboard; a click on the panel asks for it again. If it is `true`, look for a message about the keyboard's layout in the terminal |
 | It closes by itself | It closes when another window gets the keyboard. `close_after` is how long it waits |
+| Two fingers on the touchscreen do nothing more than one | Only the first finger counts |
 | Swipes do nothing | "cannot read the touchpad": you may not read it, see [umbriel.md](umbriel.md#swipes). No message: another program may be using the same swipe |
 | Windows do not fall | "windows will not pour": Umbriel does not know the effect, see [umbriel.md](umbriel.md) |
 | Windows still pour after a crash | `./start` cleans up by itself. If the island was started another way, start it once more and stop it |

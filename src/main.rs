@@ -29,6 +29,7 @@ mod sound;
 mod spring;
 mod text;
 mod theme;
+mod touch;
 mod umbriel;
 mod view;
 mod watch;

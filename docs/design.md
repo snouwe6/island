@@ -73,6 +73,17 @@ The clock stretches sideways into a slim bar and settles back; a card below the 
 | A click on the island while the volume shows | is for the volume | opening the panel: the bar would be impossible to press |
 | Several at once | the newest replaces the one before | a queue: news about a volume nobody is touching any more |
 
+## A finger on the touchscreen (24 December)
+Asked for by the owner: "the interface must be touch-friendly as well".
+
+| Question | Chosen | Why not the others |
+|---|---|---|
+| When does a tap count | on lifting, if the finger moved less than 10 points | on touching: no way back, and every movement would start with a click |
+| Moving over the programs | the list goes along exactly, with fractions of a row | moving the choice, as two fingers on the touchpad do: the highlight goes against the finger |
+| After a flick | glides on and stops at a whole row; a touch stops it | without gliding, long lists take many movements |
+| How big are the targets | rows 40, buttons 38 by 76, icons 97 by 80 points; WCAG asks for 24, Apple for 44 | 44 for rows too: one program less in sight. `columns` and the icon view give bigger ones |
+| Testing | the function `touch` | no tool can touch a hidden screen |
+
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.
 

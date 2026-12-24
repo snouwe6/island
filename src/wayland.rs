@@ -9,6 +9,7 @@ use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::wl_keyboard::{self, KeyState, WlKeyboard};
 use wayland_client::protocol::wl_pointer::{self, WlPointer};
 use wayland_client::protocol::wl_surface::{self, WlSurface};
+use wayland_client::protocol::wl_touch::{self, WlTouch};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
 };
@@ -187,6 +188,27 @@ impl Dispatch<WlPointer, ()> for App {
     }
 }
 
+impl Dispatch<WlTouch, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_touch::Event;
+        // Every event counts by itself, without waiting for `frame`: not every compositor sends the last one.
+        match event {
+            Event::Down { id, x, y, .. } => app.finger_down(id, (x, y)),
+            Event::Motion { time, id, x, y } => app.finger_moves(id, (x, y), time as f64 / 1000.0),
+            Event::Up { time, id, .. } => app.finger_up(id, time as f64 / 1000.0),
+            Event::Cancel => app.finger_cancelled(),
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<WlKeyboard, ()> for App {
     fn event(
         app: &mut Self,
@@ -301,6 +323,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
                 let pointer = seat.get_pointer(qh, ());
                 app.input.cursors =
                     app.input.cursor_manager.as_ref().map(|m| m.get_pointer(&pointer, qh, ()));
+            }
+            if has.contains(wl_seat::Capability::Touch) {
+                seat.get_touch(qh, ());
             }
             if has.contains(wl_seat::Capability::Keyboard) {
                 seat.get_keyboard(qh, ());

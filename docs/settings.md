@@ -158,6 +158,19 @@ While something plays, a small cover and four moving bars stand beside the time.
 - Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
 - `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the panel.
 
+## A finger on the screen
+
+| To | Do |
+|---|---|
+| open it | tap the clock, or pull it down |
+| shut it | push up from above the programs, or tap elsewhere |
+| go through the programs | move the list. A flick lets it glide, a touch stops it |
+| start one | tap it. Slide away before lifting, and nothing starts |
+| set the volume, the brightness, or where the song is | hold the bar and move |
+| hear another song | sideways over the clock or the player |
+
+There is no keyboard on the screen yet, so searching needs a real one.
+
 ## Springs
 
 Everything that moves is a spring, written as `[damping, stiffness]`:

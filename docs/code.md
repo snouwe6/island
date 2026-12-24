@@ -4,6 +4,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 
 ```
  screen, pointer, keyboard ── wayland.rs ─┐
+ touchscreen ──────────────── touch.rs ───┤
  touchpad ─────────────────── fingers.rs ─┤
  windows ──────────────────── umbriel.rs ─┼─▶ app.rs ──▶ view.rs ──▶ paint.rs ──▶ sheet.rs ──▶ screen
  keys and scripts ─────────── control.rs ─┤    state      what goes     shapes       memory the
@@ -46,6 +47,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `umbriel.rs` | Talks with the window manager |
 | `wayland.rs` | Events from the screen. The keys are here |
 | `fingers.rs` | Swipes from the touchpad |
+| `touch.rs` | A finger on the touchscreen: tap, pull, the list, bars, songs |
 | `watch.rs` | Notices changed files |
 | `sheet.rs` | A piece of screen to draw on |
 | `paint.rs` | Shapes and pictures |
@@ -61,6 +63,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **Time.** Springs are solved from the clock and not from frame to frame, so a late picture is still right. That is why most things take a `now`.
 - **Hop, do not glide.** The highlight is within half a place of its goal at once and springs the rest (`Spring::hop`). When it glided, it felt like it was chasing you.
 - **Red and blue.** The screen wants blue first. `paint.rs` and `icons.rs` swap them; everywhere else a colour is red, green, blue.
+- **A finger does not hover.** Everything has to work without it. A tap counts on lifting, and `way` in `touch.rs` decides once what a moving finger does.
 - **Never wait.** Icons are drawn on a thread of their own, and Umbriel gets at most a fifth of a second to answer. Anything slow belongs on a thread too.
 - **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back. Music players are worse: they answer late and announce half a song. `Known::learn` in `players.rs` holds all the rules for that, each with a test.
 - **A cover's address is a stranger's.** Any web page can name one. `cover.rs` only fetches over https, only from the open internet and never from this computer or the home network, with limits on size and time.

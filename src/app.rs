@@ -26,6 +26,7 @@ use crate::sound::{Loudness, Sound};
 use crate::spring::rubber;
 use crate::text::{Figures, Words};
 use crate::theme::Theme;
+use crate::touch::Touch;
 use crate::umbriel::{self, News, Screen, Umbriel};
 use crate::view::{self, Shape, Song, View};
 use crate::wayland::Input;
@@ -136,6 +137,8 @@ pub struct App {
 
     // Keyboard, pointer and fingers.
     pub input: Input,
+    /// The finger on the touchscreen.
+    pub touch: Option<Touch>,
     swipe: Option<Pull>,
     push: Option<Push>,
     pub scrolled: f64,
@@ -195,6 +198,7 @@ impl App {
             falling: None,
             drops: vec![],
             input: Input::default(),
+            touch: None,
             swipe: None,
             push: None,
             scrolled: 0.0,
@@ -363,13 +367,16 @@ impl App {
         let (column, row) = self.picker.position();
         self.motion.column.hold(column);
         self.motion.row.hold(row);
+        self.motion.scroll.hold(self.picker.first_row() as f64);
         self.scrolled = 0.0;
     }
 
     /// Move the choice. At the end the highlight knocks, so a key never seems dead.
     pub fn choose(&mut self, by: isize) {
         let now = self.now();
-        if self.picker.choose(by) {
+        let moved = self.picker.choose(by);
+        self.motion.scroll.hold(self.picker.first_row() as f64);
+        if moved {
             self.motion.highlight(self.picker.position(), self.feels.highlight, now);
         } else if !self.picker.found.is_empty() {
             self.motion.knock(by.signum() as f64, self.feels.highlight, now);
@@ -451,6 +458,11 @@ impl App {
         let (x, y) = self.input.pointer;
         let left = panel_left(self.motion.x.value, self.layout.panel.0, self.screen.width);
         (x + self.margins.0 as f64 - left, y + self.margins.1 as f64 - self.motion.y.value)
+    }
+
+    /// From a place on our own piece of screen to one on the whole screen.
+    pub fn on_screen(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (x + self.margins.0 as f64, y + self.margins.1 as f64)
     }
 
     /// The pointer's place on the island as it was last drawn, open or closed.
@@ -542,6 +554,12 @@ impl App {
         self.draw();
     }
 
+    /// Whatever was held is let go without doing anything.
+    pub fn forget_held(&mut self) {
+        (self.dragged, self.music.held) = (None, None);
+        self.draw();
+    }
+
     /// The button is up again.
     pub fn release(&mut self) {
         self.dragged = None;
@@ -595,21 +613,30 @@ impl App {
         self.motion.open.tick(now);
         let open = self.motion.open.value;
         match self.swipe.as_mut().map(|s| s.add(time, side, down, open)) {
-            Some(Verdict::Ours(open)) => {
-                if self.picker.apps.is_empty() {
-                    self.prepare();
-                }
-                self.arrange_player();
-                self.follow(open);
-            }
+            Some(Verdict::Ours(open)) => self.pull_open(open),
             Some(Verdict::NotOurs) => self.swipe = None,
             Some(Verdict::Undecided) | None => {}
         }
     }
 
     pub fn swipe_ends(&mut self, cancelled: bool, time: f64) {
-        let open = self.motion.open.value;
-        if let Some((yes, speed)) = self.swipe.take().and_then(|s| s.end(time, open, cancelled)) {
+        if let Some(pull) = self.swipe.take() {
+            self.let_go(&pull, time, cancelled);
+        }
+    }
+
+    /// Fingers have the panel this far open.
+    pub fn pull_open(&mut self, open: f64) {
+        if self.picker.apps.is_empty() {
+            self.prepare();
+        }
+        self.arrange_player();
+        self.follow(open);
+    }
+
+    /// The fingers of this pull are gone: open or shut, whichever it was going to.
+    pub fn let_go(&mut self, pull: &Pull, time: f64, cancelled: bool) {
+        if let Some((yes, speed)) = pull.end(time, self.motion.open.value, cancelled) {
             self.land(yes, speed);
         }
     }
@@ -909,7 +936,7 @@ impl App {
         if let Some(at) = self.input.close_at {
             if now >= at {
                 self.input.close_at = None;
-                if self.swipe.is_some() || self.push.is_some() {
+                if self.swipe.is_some() || self.push.is_some() || self.touch.is_some() {
                     self.input.close_at = Some(now + 0.1); // not from under the fingers
                 } else if self.is_open() && !self.input.focused {
                     self.show(false, None);

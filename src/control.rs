@@ -30,6 +30,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("music", "toggle, play, pause, next, previous, jump SECONDS (or +10, -10); nothing says what plays"),
     ("reload", "read the settings and colours again, and look at the battery"),
     ("state", "say how it is, for scripts"),
+    ("touch", "pretend a finger on the touchscreen, for tests: d X Y SECONDS, m X Y SECONDS, u SECONDS, c"),
     ("finger", "pretend a swipe, for tests: b FINGERS, u DX DY SECONDS, e CANCELLED SECONDS"),
     ("help", "this list"),
     ("quit", "stop"),
@@ -87,6 +88,7 @@ impl App {
                 self.reload_theme();
             }
             "finger" => self.finger(rest),
+            "touch" => self.pretend_touch(rest),
             "state" => return Ok(self.state()),
             "help" => {
                 let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:10} {what}")).collect();
@@ -111,10 +113,25 @@ impl App {
         }
     }
 
+    /// A finger at a place on the screen. Anything odd is ignored.
+    fn pretend_touch(&mut self, line: &str) {
+        let numbers = line.split(' ').skip(1).filter_map(|n| n.parse().ok());
+        let numbers: Vec<f64> = numbers.filter(|n: &f64| n.is_finite()).collect();
+        let corner = self.on_screen((0.0, 0.0));
+        let here = |x: f64, y: f64| (x - corner.0, y - corner.1);
+        match (line.as_bytes().first(), &numbers[..]) {
+            (Some(b'd'), [x, y, _]) => self.finger_down(0, here(*x, *y)),
+            (Some(b'm'), [x, y, time]) => self.finger_moves(0, here(*x, *y), *time),
+            (Some(b'u'), [time]) => self.finger_up(0, *time),
+            (Some(b'c'), _) => self.finger_cancelled(),
+            _ => {}
+        }
+    }
+
     fn state(&mut self) -> String {
         let now = self.now();
         self.motion.tick(now);
-        let found: Vec<&str> = self.picker.shown().take(5).map(|s| s.2.name.as_str()).collect();
+        let found: Vec<&str> = self.picker.shown().take(5).map(|a| a.name.as_str()).collect();
         json!({
             "open": self.motion.open.value,
             "x": self.motion.x.value,

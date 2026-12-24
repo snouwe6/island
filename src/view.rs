@@ -347,13 +347,13 @@ struct Panel<'a, 'b> {
 impl Panel<'_, '_> {
     fn draw(&mut self) {
         self.header();
-        self.field();
         self.highlight();
         if self.v.grid {
             self.grid();
         } else {
             self.list();
         }
+        self.field(); // after the programs, which go under it when a finger moves them
         if self.v.picker.found.is_empty() && !self.v.picker.query.is_empty() {
             let (_, y) = self.v.picker.places.corner(0.0, 0.0);
             self.text("Nothing by that name", EDGE, y + 9.0, 15.0, self.v.theme.dim);
@@ -419,8 +419,9 @@ impl Panel<'_, '_> {
     /// The accent behind the chosen program.
     fn highlight(&mut self) {
         let (motion, places) = (self.v.motion, self.v.picker.places);
-        let (x, y) = places.corner(motion.column.value, motion.row.value);
-        if self.v.picker.found.is_empty() || !self.fits(GAP, y + places.height) {
+        let row = motion.row.value + self.moved();
+        let ((x, y), seen) = (places.corner(motion.column.value, row), self.in_sight(row));
+        if self.v.picker.found.is_empty() || !self.fits(GAP, y + places.height * seen) {
             return;
         }
         let grow = motion.pop.value.clamp(-3.0, 3.0);
@@ -438,22 +439,35 @@ impl Panel<'_, '_> {
         let corner = self.inner_corner() + grow;
         let (x, y) = (self.x + x - grow, self.y + y - grow);
         let (width, height) = (width + 2.0 * grow, height + 2.0 * grow);
-        self.c.body(x, y, width, height, corner, self.v.theme.accent, self.alpha);
+        self.c.body(x, y, width, height, corner, self.v.theme.accent, self.alpha * seen);
     }
 
     /// Is the highlight at this place? Halfway, it belongs to the nearest one.
-    fn is_chosen(&self, column: usize, row: usize) -> bool {
+    /// Under the highlight. `row` counts from the top of what is drawn, as in `Picker::around`.
+    fn is_chosen(&self, column: usize, row: f64) -> bool {
         let m = self.v.motion;
-        (column as f64 - m.column.value).abs() < 0.5 && (row as f64 - m.row.value).abs() < 0.5
+        (column as f64 - m.column.value).abs() < 0.5 && (row - m.row.value - self.moved()).abs() < 0.5
+    }
+
+    /// How many rows the programs still are from where they belong, while a finger moves them.
+    fn moved(&self) -> f64 {
+        self.v.picker.first_row() as f64 - self.v.motion.scroll.value
+    }
+
+    /// Rows fade in and out at both ends. 0 is out of sight.
+    fn in_sight(&self, row: f64) -> f64 {
+        (row + 1.0).min(self.v.picker.places.rows as f64 - row).clamp(0.0, 1.0)
     }
 
     fn list(&mut self) {
         let v = self.v;
         let rise = v.motion.rise.value;
-        for (_, row, app) in v.picker.shown() {
-            let (_, y) = v.picker.places.corner(0.0, row as f64);
-            if !self.fits(0.0, y + v.picker.places.height) {
-                break;
+        let whole = self.alpha;
+        for (_, _, row, app) in v.picker.around(v.motion.scroll.value) {
+            let (_, y) = v.picker.places.corner(0.0, row);
+            self.alpha = whole * self.in_sight(row);
+            if self.alpha <= 0.0 || !self.fits(0.0, y + v.picker.places.height * self.in_sight(row)) {
+                continue;
             }
             let chosen = self.is_chosen(0, row);
             let colour = if chosen { v.theme.on_accent } else { v.theme.ink };
@@ -470,15 +484,18 @@ impl Panel<'_, '_> {
                 self.text_right("Enter", EDGE, y + 11.0, 12.0, colour);
             }
         }
+        self.alpha = whole;
     }
 
     fn grid(&mut self) {
         let v = self.v;
         let places = v.picker.places;
         let size = icon_size(true, v.names);
-        for (column, row, app) in v.picker.shown() {
-            let (x, y) = places.corner(column as f64, row as f64);
-            if !self.fits(x + places.width, y + places.height) {
+        let whole = self.alpha;
+        for (_, column, row, app) in v.picker.around(v.motion.scroll.value) {
+            let (x, y) = places.corner(column as f64, row);
+            self.alpha = whole * self.in_sight(row);
+            if self.alpha <= 0.0 || !self.fits(x + places.width, y + places.height * self.in_sight(row)) {
                 continue;
             }
             let chosen = self.is_chosen(column, row);
@@ -492,6 +509,7 @@ impl Panel<'_, '_> {
                 self.text(&name, x + (places.width - width) / 2.0, y + 52.0, 12.0, colour);
             }
         }
+        self.alpha = whole;
     }
 
     /// A program's icon. Tinted ones show their own colours while chosen: on the accent, a tint of the

@@ -41,6 +41,8 @@ pub struct Motion {
     pub pop: Spring,
     /// The typing line, in points from where the text starts.
     pub caret: Spring,
+    /// The row the programs are drawn from, with fractions while a finger moves them.
+    pub scroll: Spring,
     /// New results come up from below: how far they still have to go.
     pub rise: Spring,
     /// 0 is only the clock, 1 shows a message such as the volume.
@@ -70,6 +72,7 @@ impl Motion {
             row: Spring::new(0.0, 0.002),
             pop: Spring::new(0.0, 0.05),
             caret: Spring::new(0.0, 0.1),
+            scroll: Spring::new(0.0, 0.004),
             rise: Spring::new(0.0, 0.1),
             message: Spring::new(0.0, 0.002),
             beside: Spring::new(0.0, 0.002),
@@ -81,7 +84,7 @@ impl Motion {
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 16] {
+    fn all(&self) -> [&Spring; 17] {
         [
             &self.open,
             &self.x,
@@ -92,6 +95,7 @@ impl Motion {
             &self.row,
             &self.pop,
             &self.caret,
+            &self.scroll,
             &self.rise,
             &self.message,
             &self.beside,
@@ -103,7 +107,7 @@ impl Motion {
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 16] = [
+        let all: [&mut Spring; 17] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -113,6 +117,7 @@ impl Motion {
             &mut self.row,
             &mut self.pop,
             &mut self.caret,
+            &mut self.scroll,
             &mut self.rise,
             &mut self.message,
             &mut self.beside,

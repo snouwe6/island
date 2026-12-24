@@ -64,6 +64,27 @@ impl Picker {
         self.first = (self.first / self.places.columns).clamp(highest, row) * self.places.columns;
     }
 
+    /// The row shown first.
+    pub fn first_row(&self) -> usize {
+        self.first / self.places.columns
+    }
+
+    /// The row that is first when the last program is shown.
+    pub fn last_first_row(&self) -> usize {
+        self.found.len().div_ceil(self.places.columns).saturating_sub(self.places.rows)
+    }
+
+    /// Move the programs, not the choice: this row comes first. A choice that would go out of sight stays
+    /// at the edge instead.
+    pub fn show_from(&mut self, row: usize) {
+        let columns = self.places.columns;
+        let row = row.min(self.last_first_row());
+        self.first = row * columns;
+        let (chosen, last) = (self.chosen / columns, row + self.places.rows - 1);
+        self.chosen = chosen.clamp(row, last) * columns + self.chosen % columns;
+        self.chosen = self.chosen.min(self.found.len().saturating_sub(1));
+    }
+
     /// Show the same programs in other places.
     pub fn rearrange(&mut self, places: Places) {
         self.places = places;
@@ -85,11 +106,22 @@ impl Picker {
         ((n % self.places.columns) as f64, (n / self.places.columns) as f64)
     }
 
-    /// The programs shown, with their column and row.
-    pub fn shown(&self) -> impl Iterator<Item = (usize, usize, &App)> {
+    /// The programs shown, best first.
+    pub fn shown(&self) -> impl Iterator<Item = &App> {
+        self.found
+            .iter()
+            .skip(self.first)
+            .take(self.places.columns * self.places.rows)
+            .map(|i| &self.apps[*i])
+    }
+
+    /// The programs to draw when the list has moved to `top`, in rows with fractions: number, column, and
+    /// row counted from there. One more row than fits, because the first and last may be half out of sight.
+    pub fn around(&self, top: f64) -> impl Iterator<Item = (usize, usize, f64, &App)> {
         let columns = self.places.columns;
-        let shown = self.found.iter().skip(self.first).take(columns * self.places.rows);
-        shown.enumerate().map(move |(n, i)| (n % columns, n / columns, &self.apps[*i]))
+        let from = top.floor().max(0.0) as usize * columns;
+        let programs = self.found.iter().enumerate().skip(from).take(columns * (self.places.rows + 1));
+        programs.map(move |(n, i)| (n, n % columns, (n / columns) as f64 - top, &self.apps[*i]))
     }
 }
 
@@ -147,11 +179,36 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_moves_the_programs_and_the_choice_stays_in_sight() {
+        let mut p = picker(26, false);
+        p.choose(3);
+        p.show_from(2);
+        assert_eq!((p.first, p.chosen), (2, 3), "still in sight, still chosen");
+        p.show_from(9);
+        assert_eq!((p.first, p.chosen), (9, 9), "at the upper edge");
+        p.show_from(99);
+        assert_eq!((p.first, p.last_first_row()), (20, 20), "not past the end");
+        let mut p = picker(7, true); // two rows, and three fit
+        p.choose(6);
+        p.show_from(5);
+        assert_eq!((p.first, p.chosen), (0, 6));
+        picker(0, true).show_from(1);
+    }
+
+    #[test]
+    fn half_a_row_is_drawn_too() {
+        let p = picker(26, false);
+        let rows: Vec<(usize, f64)> = p.around(2.5).map(|(n, _, row, _)| (n, row)).collect();
+        assert_eq!((rows[0], rows[6], rows.len()), ((2, -0.5), (8, 5.5), 7));
+        assert_eq!(p.around(-0.3).next().map(|s| s.2), Some(0.3), "pulled past the start");
+    }
+
+    #[test]
     fn hidden_programs_stay_away() {
         let mut p = picker(0, false);
         let apps = ["A", "B"].map(|n| App { name: n.into(), ..Default::default() }).to_vec();
         p.fill(apps, &["A".into()]);
-        assert_eq!(p.shown().map(|s| s.2.name.as_str()).collect::<Vec<_>>(), ["B"]);
+        assert_eq!(p.shown().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["B"]);
     }
 
     #[test]

@@ -19,6 +19,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `start.py` | the start script tidies up however the island ends. It needs no screen: everything it calls is a stand-in |
 | `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
 | `music.py` | music: cover and bars, two players, late and wrong reports, swipes, the player on the panel, settings. The player (`player.py`), the sound and the cover are its own |
+| `finger.py` | a finger on the touchscreen: tap, pull and push, the list, bars, songs, taken away by the compositor |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:
@@ -39,5 +40,7 @@ To add a check, put a line `check("what should be true", result)` in one of them
 ## By hand
 
 The kernel announces chargers, and no test can pretend to be the kernel. After a change to `battery.rs`: run the island, pull the charger out, and put it back. Both should show within a second.
+
+No tool can touch the hidden screen either. After a change to the touch events in `wayland.rs`: open the island, move the list and shut it, all with a finger.
 
 Every real player has its own habits. After a change to `players.rs`: play something in a browser and in one other player, and try next, pause and a jump.

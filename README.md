@@ -23,7 +23,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 
 | To | Do |
 |---|---|
-| open it | click it, or swipe down with four fingers |
+| open it | click or tap it, swipe down with four fingers, or pull it down on a touchscreen |
 | find a program | type a few letters |
 | choose | arrows, Tab, Page Up and Down, the pointer, or two fingers |
 | start it | Enter or a click |

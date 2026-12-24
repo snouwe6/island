@@ -1,0 +1,236 @@
+//! A finger on the touchscreen.
+//!
+//! Lifting a finger that stayed in place is a click. That decides on lifting, not on touching, so you can
+//! still slide away. A finger that moves takes along what is under it: the panel, the list, a bar, or the
+//! song. Which one is decided once, when it is clear where it goes, and stays until it lifts.
+//!
+//! Only the first finger counts. A finger never hovers, so nothing may depend on that.
+
+use crate::app::App;
+use crate::layout::Touch as Part;
+use crate::pull::{Pull, Verdict};
+
+/// A finger is never quite still. Less than this, in points, is a tap.
+const STILL: f64 = 10.0;
+/// A flick carries the list on for as far as it would go in this many seconds.
+const GLIDE: f64 = 0.35;
+/// Past its ends the list goes along this much less.
+const TOUGH: f64 = 0.35;
+
+pub struct Touch {
+    id: i32,
+    /// Where it began and where it is, on the screen: the island's own corner moves while it opens.
+    from: (f64, f64),
+    at: (f64, f64),
+    does: Does,
+}
+
+enum Does {
+    /// Nothing yet, or a tap.
+    Rest,
+    /// Holds the bar of the volume, the brightness or the song.
+    Hold,
+    /// Pulls the panel open or pushes it shut.
+    Pull(Pull),
+    /// Moves the list, which began at this row.
+    List(f64, Pull),
+    /// Stopped a gliding list. Lifting must not start a program.
+    Stop,
+    /// Sideways: another song.
+    Side,
+    /// Went where there is nothing to do.
+    Nothing,
+}
+
+/// Where a finger began.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum On {
+    Closed,
+    Programs,
+    Player,
+    /// Anywhere else on the open panel.
+    Panel,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Way {
+    Pull,
+    List,
+    Side,
+    Nothing,
+}
+
+/// What a finger that began `on` this does when it goes `side`ways and `down`. None: it has not moved yet.
+fn way(on: On, side: f64, down: f64) -> Option<Way> {
+    if side.hypot(down) < STILL {
+        return None;
+    }
+    let sideways = side.abs() > down.abs();
+    Some(match on {
+        On::Closed | On::Player if sideways => Way::Side,
+        On::Programs if !sideways => Way::List,
+        On::Closed if down > 0.0 => Way::Pull,
+        On::Panel | On::Player if !sideways && down < 0.0 => Way::Pull,
+        _ => Way::Nothing,
+    })
+}
+
+impl App {
+    pub fn finger_down(&mut self, id: i32, at: (f64, f64)) {
+        if self.touch.is_some() {
+            return;
+        }
+        self.input.pointer = at;
+        let at = self.on_screen(at);
+        let gliding = self.is_open() && self.motion.scroll.moving;
+        self.touch = Some(Touch { id, from: at, at, does: if gliding { Does::Stop } else { Does::Rest } });
+        if gliding {
+            self.motion.scroll.hold(self.motion.scroll.value);
+            return self.draw();
+        }
+        // Bars answer at once, under the finger.
+        let on_song = matches!(self.player_at(self.pointer()), Some(Part::Song(_)));
+        if self.press_level() || (on_song && self.press_player(self.pointer())) {
+            self.finger_does(Does::Hold);
+        } else {
+            self.pointer_moves(); // the program under it is the chosen one
+        }
+        self.draw();
+    }
+
+    pub fn finger_moves(&mut self, id: i32, at: (f64, f64), time: f64) {
+        let on_screen = self.on_screen(at);
+        let open = self.motion.open.value;
+        let on = self.finger_is_on();
+        let Some(touch) = self.touch.as_mut().filter(|t| t.id == id) else { return };
+        let moved = (on_screen.0 - touch.at.0, on_screen.1 - touch.at.1);
+        touch.at = on_screen;
+        if let Does::Rest | Does::Stop = touch.does {
+            let Some(way) = way(on, on_screen.0 - touch.from.0, on_screen.1 - touch.from.1) else { return };
+            touch.does = match way {
+                // Fingers take the panel along over the whole way from closed to open.
+                Way::Pull => Does::Pull(Pull::scroll(open, self.config.behaviour.swipe_distance)),
+                Way::List => {
+                    Does::List(self.motion.scroll.value, Pull::scroll(0.0, self.picker.places.height))
+                }
+                Way::Side => Does::Side,
+                Way::Nothing => Does::Nothing,
+            };
+        }
+        match &mut touch.does {
+            Does::Rest | Does::Stop | Does::Nothing => {}
+            Does::Hold => {
+                self.input.pointer = at;
+                self.pointer_moves();
+            }
+            Does::Pull(pull) => {
+                if let Verdict::Ours(open) = pull.add(time, 0.0, moved.1, open) {
+                    self.pull_open(open);
+                }
+            }
+            Does::List(from, pull) => {
+                if let Verdict::Ours(rows) = pull.add(time, 0.0, moved.1, 0.0) {
+                    let to = *from - rows;
+                    self.move_list(to);
+                }
+            }
+            Does::Side => self.scroll_sideways(-moved.0),
+        }
+    }
+
+    pub fn finger_up(&mut self, id: i32, time: f64) {
+        let Some(touch) = self.touch.take_if(|t| t.id == id) else { return };
+        match touch.does {
+            Does::Rest => {
+                self.click();
+                self.release();
+            }
+            Does::Hold => self.release(),
+            Does::Pull(pull) => self.let_go(&pull, time, false),
+            Does::List(_, pull) => self.glide(-pull.speed(time)),
+            Does::Stop => self.glide(0.0),
+            Does::Side | Does::Nothing => {}
+        }
+    }
+
+    /// The list is here now, in rows, exactly under the finger.
+    fn move_list(&mut self, to: f64) {
+        let last = self.picker.last_first_row() as f64;
+        let inside = to.clamp(0.0, last);
+        self.motion.scroll.hold(inside + (to - inside) * TOUGH);
+        self.show_from(inside);
+        self.draw();
+    }
+
+    /// The finger let go of the list: it goes on for a while, and stops at a whole row.
+    fn glide(&mut self, speed: f64) {
+        let now = self.now();
+        let to = (self.motion.scroll.value + speed * GLIDE).clamp(0.0, self.picker.last_first_row() as f64);
+        self.show_from(to);
+        self.motion.scroll.speed = speed;
+        self.motion.scroll.go(self.picker.first_row() as f64, self.feels.open, now);
+        self.motion.scroll.moving = true;
+        self.draw();
+    }
+
+    fn show_from(&mut self, row: f64) {
+        self.picker.show_from(row.round() as usize);
+        let (column, row) = self.picker.position();
+        self.motion.column.hold(column);
+        self.motion.row.hold(row);
+    }
+
+    /// The compositor took the finger for something of its own. As if it had never been there.
+    pub fn finger_cancelled(&mut self) {
+        let Some(touch) = self.touch.take() else { return };
+        match touch.does {
+            Does::Pull(pull) => self.let_go(&pull, 0.0, true),
+            Does::Hold => self.forget_held(),
+            Does::List(..) | Does::Stop => self.glide(0.0),
+            _ => {}
+        }
+    }
+
+    fn finger_does(&mut self, does: Does) {
+        if let Some(touch) = &mut self.touch {
+            touch.does = does;
+        }
+    }
+
+    fn finger_is_on(&self) -> On {
+        let at = self.pointer();
+        if !self.is_open() {
+            On::Closed
+        } else if self.layout.is_player(at) {
+            On::Player
+        } else if self.picker.places.at(at).is_some() {
+            On::Programs
+        } else {
+            On::Panel
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finger_does_one_thing() {
+        assert_eq!(way(On::Closed, 5.0, 8.0), None, "a tap is never quite still");
+        for (on, side, down, does) in [
+            (On::Closed, 3.0, 20.0, Way::Pull),
+            (On::Closed, 3.0, -20.0, Way::Nothing),
+            (On::Closed, -20.0, 5.0, Way::Side),
+            (On::Programs, 0.0, -20.0, Way::List),
+            (On::Programs, 0.0, 20.0, Way::List),
+            (On::Programs, 20.0, 0.0, Way::Nothing),
+            (On::Player, 20.0, 3.0, Way::Side),
+            (On::Player, 3.0, -20.0, Way::Pull),
+            (On::Panel, 3.0, -20.0, Way::Pull),
+            (On::Panel, 3.0, 20.0, Way::Nothing),
+        ] {
+            assert_eq!(way(on, side, down), Some(does), "{on:?} {side} {down}");
+        }
+    }
+}

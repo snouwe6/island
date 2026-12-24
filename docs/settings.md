@@ -162,6 +162,33 @@ While something plays, a small cover and four moving bars stand beside the time.
 - Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
 - `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the panel.
 
+## Notifications
+
+What other programs have to say grows out of the clock, one at a time, and goes back into it. Everything is kept in a list on the panel, behind the bell.
+
+**Taking over.** Only one program can receive notifications. While another one does, such as a shell you still use, the island waits in line and takes over when that one stops. In Noctalia it is `enable_daemon = false` under `[notification]`.
+
+| To | Do |
+|---|---|
+| go to the program | click the message. Its window comes forward, also from another workspace |
+| answer | click a button |
+| put it away | the cross, the right mouse button, or push it up or sideways with a finger or two fingers on the touchpad |
+| read in peace | leave the pointer on it. It stays, for a minute at most |
+| see all of them | the bell on the panel, Ctrl+M, `island msg notifications open`, or pull a message down |
+| put one of the list away | Delete, the right mouse button, or slide it aside |
+| clear the list | the words at the bottom right, or Ctrl+Delete |
+| have peace | "Do not disturb", the first row of the list: for an hour, until you switch it off, or off. Or `island msg notifications quiet 30` for minutes, `quiet on`, `quiet off` |
+
+- A message waits until you have not typed or moved the pointer for `pause` seconds, but not longer than 8. Questions and urgent ones come at once.
+- A question has buttons and no time of its own. It stays until it is answered, and steps aside for others meanwhile.
+- After a flood only the newest few come out. The rest is in the list.
+- Over a fullscreen window only what is urgent shows. Do not disturb also lets questions through, because somebody is waiting.
+- A dot beside the time says that something came which you could not see yet. `dot = false` takes it away.
+- A click in the first third of a second does nothing: it was meant for what was there before.
+- `muted = ["Spotify"]` sends a program's messages straight to the list, by the name it gives itself.
+- The list has the last 100 messages, in memory only. Nothing of them is written to the disk, and a restart forgets them.
+- Small pictures among the letters (emoji) are left out, because the font has none.
+
 ## A finger on the screen
 
 | To | Do |
@@ -173,6 +200,8 @@ While something plays, a small cover and four moving bars stand beside the time.
 | go to the program that plays | tap the cover or the song's name |
 | set the volume, the brightness, or where the song is | hold the bar and move |
 | hear another song | sideways over the clock or the player |
+| put a notification away | push it up or sideways. It folds under your finger; a short push lets it come back |
+| see all notifications | pull one down |
 
 There is no keyboard on the screen yet, so searching needs a real one.
 

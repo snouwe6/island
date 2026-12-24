@@ -33,6 +33,8 @@ const READ: (usize, f64) = (60, 30.0);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Notice {
     pub id: u32,
+    /// When it came, in seconds as the computer counts them.
+    pub at: i64,
     /// The sender's address on the bus. Only it gets answers.
     pub sender: String,
     pub program: String,
@@ -153,7 +155,7 @@ impl Stage {
         Stage { list: vec![], waiting: VecDeque::new(), shown: None, seconds, quiet: false }
     }
 
-    fn get(&self, id: u32) -> Option<&Notice> {
+    pub fn get(&self, id: u32) -> Option<&Notice> {
         self.list.iter().find(|e| e.0.id == id).map(|e| &e.0)
     }
 
@@ -171,13 +173,29 @@ impl Stage {
         self.waiting.iter().any(|id| !self.stays(*id))
     }
 
-    /// How many came since you last looked at the list.
+    /// How many neither were on the island nor in the list while you looked at it.
     pub fn unseen(&self) -> usize {
         self.list.iter().filter(|e| !e.2).count()
     }
 
     pub fn list(&self) -> &[(Notice, f64, bool)] {
         &self.list
+    }
+
+    /// Did something come that should have been seen and was not?
+    pub fn missed(&self) -> bool {
+        !self.quiet && self.list.iter().any(|e| !e.2 && !e.0.listed_only)
+    }
+
+    /// Bring one from the list onto the island again.
+    pub fn show_again(&mut self, id: u32, now: f64) {
+        if self.get(id).is_none() {
+            return;
+        }
+        if let Some(other) = self.shown.take().filter(|s| s.id != id) {
+            self.waiting.push_front(other.id);
+        }
+        self.bring_on(id, now);
     }
 
     /// Somebody looks at the list.
@@ -264,6 +282,7 @@ impl Stage {
 
     fn bring_on(&mut self, id: u32, now: f64) {
         self.waiting.retain(|other| *other != id);
+        self.list.iter_mut().filter(|e| e.0.id == id).for_each(|e| e.2 = true);
         self.shown = Some(Shown { id, left: self.time_of(id), counted: now, runs: true, held: None });
     }
 
@@ -482,7 +501,7 @@ mod tests {
         s.tick(5.0, FREE);
         assert_eq!((shown(&s), s.next(5.0, FREE)), (2, 10.0));
         s.tick(10.0, FREE);
-        assert_eq!((shown(&s), s.next(10.0, FREE), s.list().len(), s.unseen()), (0, f64::MAX, 2, 2));
+        assert_eq!((shown(&s), s.next(10.0, FREE), s.list().len(), s.unseen()), (0, f64::MAX, 2, 0));
     }
 
     #[test]
@@ -601,7 +620,7 @@ mod tests {
     fn a_flood_leaves_a_few_and_a_list() {
         let s = with((1..=250).map(note).collect());
         assert_eq!((shown(&s), s.waiting()), (248, WAITING - 1), "the newest ones");
-        assert_eq!((s.list().len(), s.unseen()), (KEPT, KEPT));
+        assert_eq!((s.list().len(), s.unseen()), (KEPT, KEPT - 1));
     }
 
     #[test]
@@ -684,6 +703,37 @@ mod tests {
         s.arrive(question(2), 1.0);
         s.tick(1.0, FREE);
         assert_eq!(shown(&s), 2);
+    }
+
+    #[test]
+    fn only_what_you_could_not_see_is_missed() {
+        let mut s = with(vec![note(1), note(2)]);
+        assert!(s.missed(), "the second one waits");
+        s.tick(5.0, FREE);
+        assert!(!s.missed());
+        s.arrive(Notice { listed_only: true, ..note(3) }, 6.0);
+        assert_eq!((s.missed(), s.unseen()), (false, 1), "you never want to see it");
+        s.quiet = true;
+        s.arrive(note(4), 6.0);
+        assert!(!s.missed(), "quiet is quiet");
+        s.quiet = false;
+        assert!(s.missed(), "and then it says that something came");
+        s.see_all();
+        assert_eq!((s.missed(), s.unseen()), (false, 0));
+    }
+
+    #[test]
+    fn one_from_the_list_comes_back_out() {
+        let mut s = with(vec![note(1), question(2)]);
+        s.tick(5.0, FREE);
+        s.quiet = true;
+        s.show_again(1, 100.0);
+        s.tick(100.0, Moment { pause: false, ..FREE });
+        assert_eq!((shown(&s), s.waiting()), (1, 1), "at once, and the other one waits again");
+        s.tick(105.0, FREE);
+        assert_eq!(shown(&s), 2);
+        s.show_again(77, 105.0);
+        assert_eq!(shown(&s), 2, "there is no such one");
     }
 
     #[test]

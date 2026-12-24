@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
 
+use tiny_skia::Pixmap;
+
 use image::{ImageReader, Limits, RgbaImage, imageops};
 use rustbus::connection::Timeout;
 use rustbus::message_builder::{HeaderFlags, MarshalledMessage};
@@ -26,6 +28,7 @@ use rustbus::wire::unmarshal::{UnmarshalContext, UnmarshalResult};
 use rustbus::{MessageBuilder, RpcConn, Signature, Unmarshal, signature, standard_messages};
 
 use crate::bus::{Problem, first, keep_to_ourselves, lock, refuse};
+use crate::cover;
 use crate::notice::{KEPT, Notice, Out, plain};
 use crate::players::quiet;
 use crate::whose::{Whose, family};
@@ -52,6 +55,14 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub points: Vec<u8>,
+}
+
+impl Picture {
+    /// Its middle as a square with round corners, for the screen. `side` is in pixels.
+    pub fn fitted(&self, side: f64) -> Option<Pixmap> {
+        let all = RgbaImage::from_raw(self.width, self.height, self.points.clone())?;
+        cover::square(all, side.round() as u32)
+    }
 }
 
 #[derive(Debug)]
@@ -350,6 +361,7 @@ impl<'a> Server<'a> {
         let buttons = buttons.map(|a| (a[0].to_string(), plain(a[1], LETTERS[3])));
         let notice = Notice {
             id,
+            at: crate::clock::seconds(),
             icon: named(icon).or_else(|| named(&entry)).unwrap_or_default(),
             title: plain(title, LETTERS[1]),
             body: plain(body, LETTERS[2]),

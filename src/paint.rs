@@ -123,6 +123,36 @@ impl Canvas<'_> {
         }
         self.line(b, 1.4 * u, c, a);
     }
+    /// A bell, `size` high, around its middle. With a line through it while it must not ring.
+    pub fn bell(&mut self, x: f64, middle: f64, size: f64, quiet: bool, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut b = PathBuilder::new();
+        let go = |b: &mut PathBuilder, all: [(f64, f64); 3]| {
+            let [p, q, r] = all.map(|(dx, dy)| at(dx, dy));
+            b.cubic_to(p.0, p.1, q.0, q.1, r.0, r.1);
+        };
+        let start = at(-6.2, 4.0);
+        b.move_to(start.0, start.1);
+        go(&mut b, [(-4.2, 2.2), (-4.6, 0.0), (-4.4, -2.0)]);
+        go(&mut b, [(-4.0, -5.4), (-2.0, -7.0), (0.0, -7.0)]);
+        go(&mut b, [(2.0, -7.0), (4.0, -5.4), (4.4, -2.0)]);
+        go(&mut b, [(4.6, 0.0), (4.2, 2.2), (6.2, 4.0)]);
+        b.close();
+        self.line(b, 1.5 * u, c, a);
+        let mut clapper = PathBuilder::new();
+        let (from, to) = (at(-1.6, 6.6), at(1.6, 6.6));
+        clapper.move_to(from.0, from.1);
+        clapper.line_to(to.0, to.1);
+        self.line(clapper, 1.7 * u, c, a);
+        if quiet {
+            let mut line = PathBuilder::new();
+            let (from, to) = (at(-6.5, -6.5), at(6.5, 6.5));
+            line.move_to(from.0, from.1);
+            line.line_to(to.0, to.1);
+            self.line(line, 1.7 * u, c, a);
+        }
+    }
     /// A plug on its cable.
     pub fn plug(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

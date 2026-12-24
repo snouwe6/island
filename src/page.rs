@@ -1,4 +1,4 @@
-//! Pages of the panel: the programs, the networks around, and Bluetooth.
+//! Pages of the panel: the programs, the networks around, Bluetooth, and the notifications.
 //!
 //! A page is only other content for the same list (`picker.rs`). So keys, pointer, two fingers, a finger on
 //! the screen and typing to find something work the same everywhere. What a row does is its `Act`.
@@ -6,7 +6,10 @@
 use crate::app::App;
 use crate::apps::{self, App as Program};
 use crate::bluetooth::{self, Bluetooth};
+use crate::card;
+use crate::clock;
 use crate::network::{self, Lock, Network, Radio, Trouble};
+use crate::notice::Notice;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -14,29 +17,42 @@ pub enum Page {
     Programs,
     Network,
     Bluetooth,
+    Messages,
 }
 
 /// The symbol before a row.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Sign {
     /// How strong it is, 0 to 100.
     Wifi(u8),
     Cable,
     Bluetooth,
+    /// Do not disturb: on or off.
+    Bell(bool),
+    /// The picture that came with this notification, else the icon of this name, else the program's letter.
+    Message(u32, String, String),
+    #[default]
     Nothing,
 }
 
 /// What Enter, a click or a tap on a row does.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Act {
     Network(network::Wish),
     Bluetooth(bluetooth::Wish),
+    /// The next of: off, for an hour, on.
+    Quiet,
+    /// To the program that sent this notification.
+    Message(u32),
+    #[default]
     Nothing,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub name: String,
+    /// After the name, as much as there is room for.
+    pub more: String,
     /// At the right end.
     pub detail: String,
     pub sign: Sign,
@@ -58,19 +74,20 @@ fn radio_row(name: &str, radio: Radio, act: Act) -> Row {
         Radio::Locked => "Off by a switch or key",
     };
     let (bright, act) = (radio == Radio::On, if radio == Radio::Locked { Act::Nothing } else { act });
-    Row { name: name.into(), detail: detail.into(), sign, bright, act, key: "radio".into() }
+    Row {
+        name: name.into(),
+        detail: detail.into(),
+        sign,
+        bright,
+        act,
+        key: "radio".into(),
+        ..Default::default()
+    }
 }
 
 fn silence(name: &str, from: &str) -> Vec<Row> {
     let name = format!("Nothing heard from {name}");
-    vec![Row {
-        name,
-        detail: from.into(),
-        sign: Sign::Nothing,
-        bright: false,
-        act: Act::Nothing,
-        key: "radio".into(),
-    }]
+    vec![Row { name, detail: from.into(), key: "radio".into(), ..Default::default() }]
 }
 
 fn network_rows(net: &Network) -> Vec<Row> {
@@ -82,8 +99,8 @@ fn network_rows(net: &Network) -> Vec<Row> {
             detail: "Connected".into(),
             sign: Sign::Cable,
             bright: true,
-            act: Act::Nothing,
             key: "cable".into(),
+            ..Default::default()
         });
     }
     let Some(radio) = net.radio else {
@@ -112,6 +129,7 @@ fn network_rows(net: &Network) -> Vec<Row> {
             bright: spot.connected,
             act: Act::Network(if spot.connected { network::Wish::Leave } else { join }),
             key: format!("{:?} {}", spot.lock, spot.name),
+            ..Default::default()
         }
     }));
     rows
@@ -127,10 +145,11 @@ fn bluetooth_rows(blue: &Bluetooth) -> Vec<Row> {
             .map(|(name, detail, yes)| Row {
                 name: name.into(),
                 detail: detail.into(),
-                sign,
+                sign: sign.clone(),
                 bright: yes,
                 act: Act::Bluetooth(Wish::Answer(yes)),
                 key: format!("answer {yes}"),
+                ..Default::default()
             })
             .to_vec();
     }
@@ -149,12 +168,41 @@ fn bluetooth_rows(blue: &Bluetooth) -> Vec<Row> {
         Row {
             name: d.name.clone(),
             detail,
-            sign,
+            sign: sign.clone(),
             bright: d.connected,
             act: Act::Bluetooth(act),
             key: d.address.clone(),
+            ..Default::default()
         }
     }));
+    rows
+}
+
+/// Newest first. `quiet` says how it is with "Do not disturb". Not `ours`: they go to another program.
+fn message_rows(list: &[(Notice, f64, bool)], ours: bool, quiet: String, hours: u32) -> Vec<Row> {
+    let is_quiet = quiet != "Off";
+    let mut rows = vec![Row {
+        name: "Do not disturb".into(),
+        detail: quiet,
+        sign: Sign::Bell(!is_quiet),
+        bright: is_quiet,
+        act: Act::Quiet,
+        key: "quiet".into(),
+        ..Default::default()
+    }];
+    rows.extend(list.iter().map(|(n, ..)| Row {
+        name: Some(card::drawable(&n.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| n.program.clone()),
+        more: card::drawable(&n.body),
+        detail: clock::when(n.at, hours),
+        sign: Sign::Message(n.id, n.icon.clone(), n.program.clone()),
+        bright: false,
+        act: Act::Message(n.id),
+        key: n.id.to_string(),
+    }));
+    if list.is_empty() {
+        let name = if ours { "No messages" } else { "Another program receives them" };
+        rows.push(Row { name: name.into(), key: "none".into(), ..Default::default() });
+    }
     rows
 }
 
@@ -162,7 +210,10 @@ fn bluetooth_rows(blue: &Bluetooth) -> Vec<Row> {
 fn as_programs(rows: &[Row]) -> Vec<Program> {
     let program = |row: &Row| Program {
         name: row.name.clone(),
-        words: row.detail.to_lowercase(),
+        words: match &row.sign {
+            Sign::Message(_, _, program) => format!("{program} {}", row.more).to_lowercase(),
+            _ => row.detail.to_lowercase(),
+        },
         ..Default::default()
     };
     rows.iter().map(program).collect()
@@ -195,6 +246,7 @@ impl App {
         }
         self.picker.search();
         self.picker.rearrange(self.layout.places(self.is_grid()));
+        self.choose_newest();
         self.place_highlight();
         self.motion.caret.hold(0.0);
         self.motion.rise.hold(14.0);
@@ -202,11 +254,20 @@ impl App {
         self.fetch_icons();
     }
 
+    /// The list of messages begins at the newest one, not at the switch above it.
+    pub fn choose_newest(&mut self) {
+        if self.picker.query.is_empty() && matches!(self.rows.get(1), Some(Row { act: Act::Message(_), .. }))
+        {
+            self.picker.choose(1);
+        }
+    }
+
     /// The panel shut: the next time it begins with the programs.
     pub fn leave_page(&mut self) {
         self.forget_password();
         self.watch(false);
         (self.page, self.rows) = (Page::Programs, vec![]);
+        self.forget_pictures();
         self.picker.rearrange(self.layout.places(self.is_grid()));
     }
 
@@ -214,6 +275,7 @@ impl App {
     fn watch(&mut self, yes: bool) {
         let looked = match self.page {
             Page::Programs => return,
+            Page::Messages => return self.look_at_messages(yes),
             Page::Network => self.radios.ask_network(network::Wish::Watch(yes)),
             Page::Bluetooth => self.radios.ask_bluetooth(bluetooth::Wish::Watch(yes)),
         };
@@ -227,10 +289,14 @@ impl App {
             Page::Programs => vec![],
             Page::Network => network_rows(&self.radios.net),
             Page::Bluetooth => bluetooth_rows(&self.radios.blue),
+            Page::Messages => {
+                let list = self.notices.stage.list();
+                message_rows(list, self.notices.ours, self.quiet_in_words(), self.config.clock.hours)
+            }
         }
     }
 
-    /// News from the radios. The chosen row stays chosen, wherever it is now.
+    /// News for the page. The chosen row stays chosen, wherever it is now.
     pub fn refresh_page(&mut self) {
         if self.page == Page::Programs {
             return;
@@ -247,10 +313,15 @@ impl App {
         let rows = self.page_rows();
         if rows != self.rows {
             let row_of = |rows: &[Row], n: usize| rows.get(n).map(|r| r.key.clone());
-            let chosen = self.picker.found.get(self.picker.chosen).and_then(|n| row_of(&self.rows, *n));
+            // Without the chosen message, the next one that is still there is the chosen one, else the one
+            // before. For other pages that would be a trap: Enter would join somebody else's network.
+            let (before, after) = self.picker.found.split_at(self.picker.chosen.min(self.picker.found.len()));
+            let near = if self.page == Page::Messages { usize::MAX } else { 1 };
+            let candidates = after.iter().chain(before.iter().rev()).take(near);
+            let keys: Vec<_> = candidates.filter_map(|n| row_of(&self.rows, *n)).collect();
             self.rows = rows;
             self.picker.apps = as_programs(&self.rows);
-            let same = chosen.and_then(|key| self.rows.iter().position(|r| r.key == key));
+            let same = keys.iter().find_map(|key| self.rows.iter().position(|r| r.key == *key));
             // A password is no search.
             let query = if self.asking.is_some() { String::new() } else { self.picker.query.clone() };
             self.picker.replaced(&query, same);
@@ -269,6 +340,14 @@ impl App {
         let asked = match act {
             Act::Network(wish) => self.radios.ask_network(wish),
             Act::Bluetooth(wish) => self.radios.ask_bluetooth(wish),
+            Act::Quiet => {
+                self.next_quiet();
+                Ok(())
+            }
+            Act::Message(id) => {
+                self.open_message(id);
+                Ok(())
+            }
             Act::Nothing => Ok(()),
         };
         self.trouble = asked.err();
@@ -325,6 +404,7 @@ impl App {
             (None, Page::Programs) => "Search".into(),
             (None, Page::Network) => "Search networks".into(),
             (None, Page::Bluetooth) => "Search devices".into(),
+            (None, Page::Messages) => "Search messages".into(),
         }
     }
 }

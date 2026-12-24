@@ -35,9 +35,9 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ),
     (
         "notifications",
-        "clear, close (the one that shows), press NUMBER BUTTON; nothing says how many there are",
+        "open (the list), clear, close (the one that shows), press NUMBER BUTTON, quiet on, off or MINUTES; nothing says how many there are",
     ),
-    ("page", "open the panel with: programs, wifi or bluetooth"),
+    ("page", "open the panel with: programs, wifi, bluetooth or messages"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
     ("reload", "read the settings and colours again, and look at the battery"),
@@ -98,7 +98,8 @@ impl App {
                     "programs" => Page::Programs,
                     "wifi" => Page::Network,
                     "bluetooth" => Page::Bluetooth,
-                    _ => return Err("takes programs, wifi or bluetooth".into()),
+                    "messages" => Page::Messages,
+                    _ => return Err("takes programs, wifi, bluetooth or messages".into()),
                 };
                 self.show(true, None);
                 self.turn_to(page);

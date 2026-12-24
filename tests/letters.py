@@ -19,6 +19,10 @@ other = Sender("Other server")
 check("another server was first", other.own())
 process = start_island()
 check("the island waits in line", now()["ours"] is False)
+island("notifications", "open")
+time.sleep(0.3)
+check("and its list says so", state()["found"][1] == "Another program receives them", state()["found"])
+island("close")
 other.disown()
 check("and takes over when it goes", now()["ours"] is True)
 
@@ -101,6 +105,18 @@ check("only that one message's room stays", once - before < 12, f"{before} -> {o
 for _ in range(3):
     flood()
 check("and no more the next times", own_memory(process) - once < 1, f"{once} -> {own_memory(process)} MB")
+
+# Pictures: only the ones in the list are kept, and those small.
+island("notifications", "clear")
+time.sleep(0.2)
+empty = own_memory(process)
+for n in range(500):
+    a.send(f"Photo {n}", image_data=picture(256, 256))
+full = own_memory(process)
+check("a hundred pictures of 96 points are 4 MB", len(now()["pictures"]) == 100 and full - empty < 6, f"{empty} -> {full} MB")
+island("notifications", "clear")
+time.sleep(0.3)
+check("cleared, their room is free again", own_memory(process) - empty < 2, f"{full} -> {own_memory(process)} MB")
 
 a.leave()
 last = b.send("Still here")

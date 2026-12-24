@@ -75,6 +75,7 @@ enabled = true           # show what other programs have to say, once no other n
 seconds = 5              # how long one shows; long texts stay a little longer
 pause = 1                # they wait until you have not typed or moved the pointer for this long, 8 seconds at
                          # most; 0: they come at once
+dot = true               # a small dot beside the time while something came that you could not see yet
 muted = []               # programs whose messages only go to the list, for example ["Spotify"]
 
 [behaviour]

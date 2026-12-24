@@ -4,10 +4,8 @@
 //! all it needs, because it is still drawn while it folds back into the clock and is long forgotten elsewhere.
 //! All measures are in points from the card's top left corner.
 
-use image::RgbaImage;
 use tiny_skia::Pixmap;
 
-use crate::cover;
 use crate::notice::Notice;
 use crate::paint::{Canvas, Clip};
 use crate::post::Picture;
@@ -96,10 +94,7 @@ impl Card {
             icon: notice.icon.clone(),
             buttons: vec![],
             program: if program.is_empty() { title.clone() } else { program },
-            picture: picture.and_then(|p| {
-                let all = RgbaImage::from_raw(p.width, p.height, p.points.clone())?;
-                cover::square(all, (SIDE * scale).round() as u32)
-            }),
+            picture: picture.and_then(|p| p.fitted(SIDE * scale)),
             title,
             lines,
             aside,
@@ -218,13 +213,13 @@ impl Card {
 }
 
 /// Without the small pictures among letters. Our font has none, and would draw empty boxes.
-fn drawable(text: &str) -> String {
+pub fn drawable(text: &str) -> String {
     let is_picture = |c: char| matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0xFE00..=0xFE0F | 0x200D | 0x20E3 | 0xE0000..=0xE007F);
     let kept: String = text.chars().filter(|c| !is_picture(*c)).collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn shorten(words: &mut Words, text: &str, size: f64, room: f64, scale: f64) -> String {
+pub fn shorten(words: &mut Words, text: &str, size: f64, room: f64, scale: f64) -> String {
     let some: String = text.chars().take(MOST).collect();
     words.shorten(&some, size, room, scale)
 }

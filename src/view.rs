@@ -3,6 +3,10 @@
 //! Nothing in here changes anything; it only looks at the state in [`View`]. To change how the island
 //! looks, this is the file. Sizes come from `layout.rs`, colours from `theme.rs`.
 
+use std::collections::HashMap;
+
+use tiny_skia::Pixmap;
+
 use crate::bars::{BARS, Levels};
 use crate::card::{self, Card, Part};
 use crate::clock::Now;
@@ -12,7 +16,7 @@ use crate::icons::{Icon, Icons};
 use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MUSIC, PAGE, PLAYER_HEIGHT, Switch, Touch};
 use crate::message::{Kind, Tone};
 use crate::motion::{Motion, music_room};
-use crate::page::{Page, Row, Sign};
+use crate::page::{Act, Page, Row, Sign};
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
 use crate::players::Player;
@@ -52,9 +56,25 @@ pub struct View<'a> {
     pub card: Option<&'a Card>,
     /// What of it the pointer is on.
     pub pointed: Option<Part>,
+    /// Something came that you could not see.
+    pub dot: bool,
+    /// The bell on the panel. None: notifications are switched off.
+    pub bell: Option<Bell>,
+    /// Pictures that came with notifications, at the size of an icon in a list.
+    pub pictures: &'a HashMap<u32, Pixmap>,
+    /// This notification is pushed this far aside.
+    pub slide: Option<(u32, f64)>,
     pub music: Option<Song<'a>>,
     /// The battery on the open panel. None: there is none, or it is not wanted.
     pub power: Option<(f64, Tone)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Bell {
+    /// Something new is in the list.
+    pub new: bool,
+    /// Do not disturb.
+    pub quiet: bool,
 }
 
 /// The song that plays, or was paused.
@@ -124,6 +144,12 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     let faded = faded.max((notice * 2.5).min(1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0));
     if faded < 1.0 {
         clock(c, v, s, k, widened.max(aside), faded);
+    }
+
+    if v.dot {
+        // Beside the figures, where the closed clock is empty.
+        let alpha = (1.0 - faded) * (1.0 - k * 5.0).clamp(0.0, 1.0);
+        c.dot(s.x + v.layout.clock.0 - 9.0, s.y + v.layout.clock.1 / 2.0, 2.5, v.theme.accent, alpha);
     }
 
     let Some(words) = words else { return music(c, v, whole, k) };
@@ -441,6 +467,16 @@ impl Panel<'_, '_> {
 
     fn header(&mut self) {
         let (now, theme) = (self.v.now, self.v.theme);
+        if let Some(bell) = self.v.bell {
+            let (x, middle) = self.v.layout.bell();
+            let ink = if self.v.page == Page::Messages { theme.accent } else { theme.dim };
+            let (x, middle) = (self.right - self.v.layout.panel.0 + x, self.y + middle);
+            self.c.bell(x, middle, 16.0, bell.quiet, ink, self.alpha);
+            if bell.new {
+                self.c.dot(x + 6.0, middle - 6.0, 4.5, theme.background, self.alpha);
+                self.c.dot(x + 6.0, middle - 6.0, 3.0, theme.accent, self.alpha);
+            }
+        }
         let Some((full, tone)) = self.v.power else {
             self.text_right(now.day, EDGE, 27.0, 15.0, theme.ink);
             return self.text_right(&now.date, EDGE, 47.0, 13.0, theme.dim);
@@ -571,22 +607,50 @@ impl Panel<'_, '_> {
 
     /// One row of a page: its sign, its name, and at the end how it is.
     fn row(&mut self, row: &Row, y: f64, chosen: bool) {
+        let whole = (self.x, self.right, self.alpha);
+        if let (Sign::Message(id, ..), Some((pushed, far))) = (&row.sign, self.v.slide)
+            && *id == pushed
+        {
+            (self.x, self.right) = (self.x + far, self.right + far);
+            self.alpha *= (1.0 - far.abs() / 260.0).clamp(0.0, 1.0);
+        }
+        self.whole_row(row, y, chosen);
+        (self.x, self.right, self.alpha) = whole;
+    }
+
+    fn whole_row(&mut self, row: &Row, y: f64, chosen: bool) {
         let theme = self.v.theme;
-        let ink = if chosen { theme.on_accent } else { theme.ink };
+        // Some rows only say something.
+        let says = row.sign == Sign::Nothing && row.act == Act::Nothing;
+        let ink = match chosen {
+            true => theme.on_accent,
+            false => {
+                if says {
+                    theme.dim
+                } else {
+                    theme.ink
+                }
+            }
+        };
         let sign = match () {
             _ if chosen => theme.on_accent,
             _ if row.bright => theme.accent,
             _ => theme.dim,
         };
         let (left, middle) = (self.x + EDGE, self.y + y + 19.0);
-        match row.sign {
+        match &row.sign {
             Sign::Wifi(strength) => {
                 // None at all is a radio that is off.
-                let waves = (strength as usize).div_ceil(34);
+                let waves = (*strength as usize).div_ceil(34);
                 self.c.waves(left, middle, 18.0, waves, sign, self.alpha);
             }
             Sign::Bluetooth => self.c.rune(left, middle, 18.0, sign, self.alpha),
             Sign::Cable => self.c.plug(left, middle, 18.0, sign, self.alpha),
+            Sign::Bell(rings) => self.c.bell(left + 9.0, middle, 17.0, !rings, sign, self.alpha),
+            Sign::Message(id, icon, program) => match self.v.pictures.get(id) {
+                Some(picture) => self.c.picture(picture, left - 2.0, middle - 12.0, self.alpha),
+                None => self.icon(icon, program, EDGE - 2.0, y + 7.0, icon_size(false, false), chosen),
+            },
             Sign::Nothing => {}
         }
         let width = self.words.width(&row.detail, 13.0, self.c.scale);
@@ -594,8 +658,13 @@ impl Panel<'_, '_> {
         self.text_right(&row.detail, EDGE, y + 10.0, 13.0, detail);
         let x = if row.sign == Sign::Nothing { EDGE } else { EDGE + 30.0 };
         let room = self.v.layout.panel.0 - x - EDGE - width - 16.0;
-        let name = self.words.shorten(&row.name, 15.0, room, self.c.scale);
+        let name = card::shorten(self.words, &row.name, 15.0, room, self.c.scale);
         self.text(&name, x, y + 9.0, 15.0, ink);
+        let from = self.words.width(&name, 15.0, self.c.scale) + 10.0;
+        if !row.more.is_empty() && room - from > 40.0 {
+            let more = card::shorten(self.words, &row.more, 13.0, room - from, self.c.scale);
+            self.text(&more, x + from, y + 11.0, 13.0, detail);
+        }
     }
 
     fn grid(&mut self) {
@@ -720,6 +789,9 @@ impl Panel<'_, '_> {
             let room = v.layout.panel.0 - 2.0 * EDGE;
             let (text, colour) = v.trouble.map_or(("Back", v.theme.dim), |t| (t, v.theme.alarm));
             let text = self.words.shorten(text, 12.0, room, self.c.scale);
+            if v.trouble.is_none() && v.rows.iter().any(|r| matches!(r.sign, Sign::Message(..))) {
+                self.text_right("Clear all", EDGE, y, 12.0, v.theme.dim);
+            }
             return self.text(&text, EDGE, y, 12.0, colour);
         }
         let from_right = |s: Switch| v.layout.panel.0 - v.layout.switch_end(s);

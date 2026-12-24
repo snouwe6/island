@@ -303,6 +303,16 @@ impl Layout {
         })
     }
 
+    /// Middle of the bell on the panel: between the message's bar and the battery, above the date.
+    pub fn bell(&self) -> (f64, f64) {
+        (self.panel.0 - EDGE - 98.0, 36.0)
+    }
+
+    pub fn is_bell(&self, (x, y): (f64, f64)) -> bool {
+        let (middle, height) = self.bell();
+        (x - middle).abs() <= 18.0 && (y - height).abs() <= 18.0
+    }
+
     /// Top of the footer's text.
     pub fn footer(&self) -> f64 {
         self.panel.1 - 34.0

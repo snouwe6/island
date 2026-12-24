@@ -25,6 +25,8 @@ The island prints what goes wrong in the terminal it was started from. Start the
 | "Nothing heard from Wi-Fi" or "from Bluetooth" | NetworkManager or BlueZ is not running, or the computer has no such radio. The terminal says more |
 | A device pairs and then disappears | Remove it on the device too, then pair it again. Both sides have to forget the old pairing |
 | Two bars at once | Another shell shows its own. Turn one of them off, here with `volume = false` under `[messages]` |
+| No notifications, or they look different | Another program receives them: the list behind the bell says so, and `"ours": false` in `island msg state`. The island takes over when that one stops, see [settings.md](settings.md#notifications) |
+| A click on a notification opens no window | Its program has none, or has already ended, as `notify-send` does |
 | A letter instead of an icon | The program names an icon that is not in your icon theme, "Papirus" or "hicolor" |
 | Dots instead of figures, and no words | It found no font. Put `share/fonts/InterVariable.ttf` back, or set `file` under `[font]` |
 | It does not follow the wallpaper | Look at `accent` in `./start msg state`, and at the palette file, see [settings.md](settings.md#how-the-colours-work) |

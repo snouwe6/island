@@ -95,6 +95,22 @@ Asked for by the owner: "the interface must be touch-friendly as well".
 | The number while pairing | two rows, yes and no | a key or the field: no way to answer with a finger |
 | A no while pairing | written byte by byte | the library: it cannot send errors, and the device took it for a yes |
 
+## Notifications (24 December)
+Learned from 53 other shells and the specification (1.3). One at a time, out of the clock; everything else waits or is in the list.
+
+| Question | Chosen | Why not the others |
+|---|---|---|
+| Who receives them | the island is the server, and waits in line while another one is | listening beside another server: senders ignore its answers, so no button works |
+| When | at the next pause in what you do, 8 seconds at most | at once: movement at the edge of sight takes your attention in the middle of a word |
+| Several | the newest few one after another, the rest in the list | a stack: half the screen after one busy minute |
+| How long | 5 seconds, longer for long texts, 10 at most; the sender may choose between 3 and 10 | what the sender wants: some want a minute |
+| A question | stays, and steps aside for others | in the list after a while: the sender waits for ever |
+| After its time | can still be clicked in the list, and the sender hears "closed" only when you are done with it | closed at once, as the shortest reading of the specification has it: every late click would lead nowhere |
+| A click | tells the sender, and the window manager brings its window forward | only telling the sender: on Wayland it may not come forward by itself |
+| While the volume shows | the message waits underneath and its time stands still | beside each other: two things at once |
+| Pushing it away | it folds back into the clock under the finger | flying off the screen: it came from the clock |
+| Do not disturb outside | nothing to see | a sign beside the time: the owner wants the outside empty |
+
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.
 
@@ -112,7 +128,7 @@ The memory limits are goals set from the 4 MB try, not measurements.
 1. Island beside Noctalia: clock, panel, launcher, swipes, sitting, falling windows.
 2. Volume, brightness, music, battery, network, Bluetooth. Umbriel's keys move over one at a time.
 3. Wallpaper, colours, templates for the other programs.
-4. Notifications, clipboard, night light, tray. Noctalia's bar goes.
+4. Notifications (done), clipboard, night light, tray. Noctalia's bar goes.
 5. Settings screen.
 6. Lock and password agent, tested on the server first.
 7. Noctalia is removed. Then wallpaper depth.

@@ -369,6 +369,7 @@ impl App {
             self.icons.want(self.picker.apps.iter().map(|a| a.icon.as_str()), size, self.main.scale);
         }
         self.fetch_card_icon();
+        self.fetch_row_icons();
     }
 
     pub fn icons_are_coming(&self) -> bool {
@@ -415,6 +416,7 @@ impl App {
             self.picker.found = before.clone();
         } else {
             self.picker.search();
+            self.choose_newest();
             self.place_highlight();
         }
         self.trouble = None;
@@ -517,7 +519,7 @@ impl App {
         (self.input.pointer.0 - self.shape.x, self.input.pointer.1 - self.shape.y)
     }
 
-    fn pointed_app(&self) -> Option<usize> {
+    pub fn pointed_app(&self) -> Option<usize> {
         self.picker.at(self.picker.places.at(self.pointer())?).filter(|_| self.is_open())
     }
 
@@ -568,6 +570,7 @@ impl App {
         let cursor = if !self.is_open()
             || self.pointed_app().is_some()
             || self.layout.switch_at(at).is_some()
+            || self.shows_bell() && self.layout.is_bell(at)
             || self.player_at(at).is_some()
         {
             Cursor::Pointer
@@ -588,6 +591,9 @@ impl App {
         }
         if !self.is_open() {
             self.show(true, None);
+        } else if self.shows_bell() && self.layout.is_bell(self.pointer()) {
+            let there = self.page == Page::Messages;
+            self.turn_to(if there { Page::Programs } else { Page::Messages });
         } else if let Some(n) = self.pointed_app() {
             self.forget_password(); // a row was meant, not the field
             self.choose(n as isize - self.picker.chosen as isize);
@@ -596,6 +602,7 @@ impl App {
             let on_page = self.page != Page::Programs;
             match self.layout.switch_at(self.pointer()) {
                 Some(Switch::Network | Switch::Bluetooth) if on_page => self.back(),
+                Some(Switch::View) if self.page == Page::Messages => self.clear_messages(),
                 _ if on_page => {}
                 Some(Switch::Network) if self.shows_pages() => self.turn_to(Page::Network),
                 Some(Switch::Bluetooth) if self.shows_pages() => self.turn_to(Page::Bluetooth),
@@ -937,6 +944,10 @@ impl App {
             }),
             card: self.notices.card.as_ref(),
             pointed: self.notices.pointed,
+            dot: self.notices.dot,
+            bell: self.bell(),
+            pictures: &self.notices.small,
+            slide: self.notices.slide,
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
             power: self.level(Kind::Battery).filter(|_| self.config.panel.battery),
         };

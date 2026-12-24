@@ -8,6 +8,7 @@
 
 use crate::app::App;
 use crate::layout::Touch as Part;
+use crate::page::Page;
 use crate::pull::{Pull, Verdict};
 
 /// A finger is never quite still. Less than this, in points, is a tap.
@@ -40,6 +41,8 @@ enum Does {
     Side,
     /// Pushes the notification with this number back into the clock.
     Fold(u32),
+    /// Pushes the notification with this number out of the list.
+    Slide(u32),
     /// Went where there is nothing to do.
     Nothing,
 }
@@ -50,6 +53,8 @@ enum On {
     Closed,
     /// A notification.
     Card,
+    /// A notification in the list.
+    Message(u32),
     Programs,
     Player,
     /// Anywhere else on the open panel.
@@ -62,6 +67,7 @@ enum Way {
     List,
     Side,
     Fold,
+    Slide(u32),
     Nothing,
 }
 
@@ -73,7 +79,8 @@ fn way(on: On, side: f64, down: f64) -> Option<Way> {
     let sideways = side.abs() > down.abs();
     Some(match on {
         On::Closed | On::Player if sideways => Way::Side,
-        On::Programs if !sideways => Way::List,
+        On::Message(id) if sideways => Way::Slide(id),
+        On::Programs | On::Message(_) if !sideways => Way::List,
         On::Card if sideways || down < 0.0 => Way::Fold,
         On::Closed | On::Card if down > 0.0 => Way::Pull,
         On::Panel | On::Player if !sideways && down < 0.0 => Way::Pull,
@@ -120,6 +127,7 @@ impl App {
         touch.at = on_screen;
         if let Does::Rest | Does::Stop = touch.does {
             let Some(way) = way(on, on_screen.0 - touch.from.0, on_screen.1 - touch.from.1) else { return };
+            let card = on == On::Card;
             touch.does = match way {
                 // Fingers take the panel along over the whole way from closed to open.
                 Way::Pull => Does::Pull(Pull::scroll(open, self.config.behaviour.swipe_distance)),
@@ -128,9 +136,14 @@ impl App {
                 }
                 Way::Side => Does::Side,
                 Way::Fold => Does::Fold(self.notices.stage.shown().map_or(0, |n| n.id)),
+                Way::Slide(id) => Does::Slide(id),
                 Way::Nothing => Does::Nothing,
             };
+            if card && way == Way::Pull {
+                self.turn_to(Page::Messages); // more of what is under the finger
+            }
         }
+        let Some(touch) = &mut self.touch else { return };
         match &mut touch.does {
             Does::Rest | Does::Stop | Does::Nothing => {}
             Does::Hold => {
@@ -154,6 +167,10 @@ impl App {
                 let far = (on_screen.0 - touch.from.0).hypot(on_screen.1 - touch.from.1);
                 self.fold_card(id, far);
             }
+            Does::Slide(id) => {
+                self.notices.slide = Some((*id, on_screen.0 - touch.from.0));
+                self.draw();
+            }
         }
     }
 
@@ -169,6 +186,7 @@ impl App {
             Does::List(_, pull) => self.glide(-pull.speed(time)),
             Does::Stop => self.glide(0.0),
             Does::Fold(id) => self.let_go_of_card(id),
+            Does::Slide(_) => self.let_go_of_row(),
             Does::Side | Does::Nothing => {}
         }
     }
@@ -207,6 +225,10 @@ impl App {
             Does::Pull(pull) => self.let_go(&pull, 0.0, true),
             Does::Hold => self.forget_held(),
             Does::List(..) | Does::Stop => self.glide(0.0),
+            Does::Slide(_) => {
+                self.notices.slide = None;
+                self.draw();
+            }
             _ => {}
         }
     }
@@ -225,6 +247,8 @@ impl App {
             On::Closed
         } else if self.layout.is_player(at) {
             On::Player
+        } else if let Some(id) = self.pointed_message() {
+            On::Message(id)
         } else if self.picker.places.at(at).is_some() {
             On::Programs
         } else {
@@ -247,6 +271,8 @@ mod tests {
             (On::Card, 3.0, 20.0, Way::Pull),
             (On::Card, 3.0, -20.0, Way::Fold),
             (On::Card, -20.0, 5.0, Way::Fold),
+            (On::Message(7), 20.0, 3.0, Way::Slide(7)),
+            (On::Message(7), 3.0, 20.0, Way::List),
             (On::Programs, 0.0, -20.0, Way::List),
             (On::Programs, 0.0, 20.0, Way::List),
             (On::Programs, 20.0, 0.0, Way::Nothing),

@@ -224,12 +224,13 @@ pub struct Notifications {
     pub enabled: bool,
     pub seconds: f64,
     pub pause: f64,
+    pub dot: bool,
     pub muted: Vec<String>,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Notifications { enabled: true, seconds: 5.0, pause: 1.0, muted: vec![] }
+        Notifications { enabled: true, seconds: 5.0, pause: 1.0, dot: true, muted: vec![] }
     }
 }
 
@@ -457,6 +458,8 @@ pub struct Remembered {
     pub icons: bool,
     pub tint: bool,
     pub place: Place,
+    /// Do not disturb, until it is switched off.
+    pub quiet: bool,
 }
 
 impl Remembered {
@@ -467,7 +470,8 @@ impl Remembered {
         fs::read_to_string(Self::file()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
     fn text(self) -> String {
-        format!("icons = {}\ntint = {}\nplace = \"{}\"\n", self.icons, self.tint, self.place.names().0)
+        let Remembered { icons, tint, place, quiet } = self;
+        format!("icons = {icons}\ntint = {tint}\nplace = \"{}\"\nquiet = {quiet}\n", place.names().0)
     }
     pub fn save(self) {
         let file = Self::file();
@@ -511,7 +515,7 @@ mod tests {
     #[test]
     fn choices_are_remembered() {
         for place in [Place::Follow, Place::Visit, Place::Top] {
-            let chosen = Remembered { icons: true, tint: false, place };
+            let chosen = Remembered { icons: true, tint: false, place, quiet: true };
             assert_eq!(toml::from_str(&chosen.text()), Ok(chosen));
             assert_eq!(Place::named(place.names().0), Some(place));
         }

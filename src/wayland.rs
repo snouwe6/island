@@ -195,7 +195,7 @@ impl Dispatch<WlPointer, ()> for App {
             }
             Event::Button { button: LEFT_BUTTON, .. } => app.release(),
             Event::Button { state: WEnum::Value(ButtonState::Pressed), button: RIGHT_BUTTON, .. } => {
-                app.put_card_away()
+                app.right_click()
             }
             Event::AxisSource { axis_source } => {
                 app.input.wheel = axis_source == WEnum::Value(AxisSource::Wheel);
@@ -334,6 +334,9 @@ impl App {
             KEY_BackSpace => self.erase(ctrl),
             KEY_n if ctrl => self.turn_to(Page::Network),
             KEY_b if ctrl => self.turn_to(Page::Bluetooth),
+            KEY_m if ctrl && self.shows_bell() => self.turn_to(Page::Messages),
+            KEY_Delete if self.page == Page::Messages && ctrl => self.clear_messages(),
+            KEY_Delete if self.page == Page::Messages => self.put_chosen_away(),
             KEY_o if ctrl => _ = self.call_music("open"),
             KEY_i | KEY_p | KEY_t if ctrl && self.page != Page::Programs => {}
             KEY_i if ctrl => self.set_view(!self.grid),

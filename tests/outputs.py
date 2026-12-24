@@ -5,7 +5,9 @@
 from helpers import *
 
 PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
-ROW = 6 + 146 + 20 + 80  # below the player
+VOLUME = 6 + 146 + 80 + 19  # its row, below the player
+ROW = VOLUME + 40  # the first output
+BAR = 460 + 128, 460 + 520 - 76  # the volume's bar on that row
 
 
 def until(what, seconds=3):
@@ -62,8 +64,42 @@ island("open")
 settle()
 key("-M", "ctrl", "-k", "s", "-m", "ctrl")
 settle()
-check("Ctrl+S opens the page", state()["page"] == "sound" and state()["found"] == ["Speaker", "Headphones"], state()["found"])
+check("Ctrl+S opens the page", state()["page"] == "sound" and state()["found"] == ["Volume", "Speaker", "Headphones"], state()["found"])
 picture("page")
+
+# The volume, on its own row.
+volume = lambda: state()["volume"]
+across = lambda part: int(BAR[0] + (BAR[1] - BAR[0]) * part)
+click(across(0.5), VOLUME)
+check("a click on the bar sets the volume", until(lambda: volume() == 50), volume())
+island("touch", "d", str(across(0.5)), str(VOLUME), "1")
+for n in range(1, 11):
+    island("touch", "m", str(across(0.5 + 0.03 * n)), str(VOLUME + 2 * n), str(1 + n / 50))
+check("a finger drags it, also when it slips off the row", until(lambda: volume() == 80), volume())
+island("touch", "u", "1.3")
+check("the sound server hears it", until(lambda: "80%" in run("pactl", "get-sink-volume", in_use())))
+point(across(0.5), VOLUME)
+check("a pointer that only passes changes nothing", volume() == 80, volume())
+key("-k", "Right")
+check("Right is louder", until(lambda: volume() == 85), volume())
+key("-k", "Left")
+key("-k", "Left")
+check("Left is softer", until(lambda: volume() == 75), volume())
+key("-k", "Return")
+check("Enter mutes", until(lambda: state()["muted"]), state()["muted"])
+picture("muted")
+click(460 + 37, VOLUME)
+check("the sign brings the sound back", until(lambda: not state()["muted"]), state()["muted"])
+check("nothing about it in the header, it is already here", state()["message"] is None, state()["message"])
+check("the page stays open", (state()["open"] > 0.99, state()["page"]) == (True, "sound"))
+island("volume", "40")
+check("a change from elsewhere shows on the row", until(lambda: volume() == 40) and state()["message"] is None, volume())
+picture("volume")
+key("sp")
+check("the search finds outputs", until(lambda: state()["found"] == ["Speaker"]), state()["found"])
+key("-k", "Left")
+check("and Left leaves the volume alone then", volume() == 40, volume())
+key("-k", "Escape")
 click(720, ROW + 40)
 check("a click chooses", until(lambda: in_use() == "headphones"), in_use())
 settle()

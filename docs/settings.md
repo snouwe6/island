@@ -149,7 +149,7 @@ The closed island stays only a clock. The battery shows beside the time for a mo
 
 ## Music
 
-While something plays, a small cover and four moving bars stand beside the time. The open panel has the player: song, artist, a bar to jump with, and the buttons.
+While something plays, a small cover and four moving bars stand beside the time. The tab Sound has the player: song, artist, a bar to jump with, and the buttons.
 
 | To | Do |
 |---|---|
@@ -161,10 +161,10 @@ While something plays, a small cover and four moving bars stand beside the time.
 
 - It works with every player that speaks MPRIS: browsers, Spotify, mpv with its plugin, and most others. With several, the one that plays goes first, then the one that started last.
 - With several windows, like a browser's, it goes to the one with the song in its title, else to the one used last. A player in a terminal leads to that terminal. Without any window the player is asked to show itself, or its program is started.
-- After a pause the cover stays `paused_seconds` longer. The player stays on the panel.
+- After a pause the cover stays `paused_seconds` longer. The player on the tab Sound keeps the song.
 - The bars listen to what the output plays, and only while you can see them. Nothing is kept or sent. `bars = false` stops the listening; they then stand still.
 - Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
-- `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the panel.
+- `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the tab Sound.
 
 ## Notifications
 
@@ -291,6 +291,7 @@ They need NetworkManager and BlueZ. Everything is also a function, for scripts: 
 
 The tab Sound, Ctrl+S or `island msg page sound` lists what is connected. Enter, a click or a tap chooses, and what plays moves along. The page stays open, so you can try another.
 
+- The first row is the volume. Drag its bar, or press Left and Right; Enter or a click on its sign mutes.
 - Empty sockets are left out. A screen has its own name, if it tells it.
 - A Bluetooth headset says how full it is, if it tells BlueZ.
 - While headphones are in use the volume bar has headphones instead of a loudspeaker.

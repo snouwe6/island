@@ -111,7 +111,7 @@ impl App {
         }
         // Bars answer at once, under the finger.
         let on_song = matches!(self.player_at(self.pointer()), Some(Part::Song(_)));
-        if self.press_level() || (on_song && self.press_player(self.pointer())) {
+        if self.press_level() || self.press_volume() || (on_song && self.press_player(self.pointer())) {
             self.finger_does(Does::Hold);
         } else {
             self.pointer_moves(); // the program under it is the chosen one

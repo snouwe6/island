@@ -32,7 +32,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `timer.py` | timers: typing one, the line under the clock, the seconds on the panel, the message at the end, pausing, and a restarted island |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |
-| `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves |
+| `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves; the volume on its own row |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:

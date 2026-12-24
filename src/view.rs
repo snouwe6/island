@@ -756,6 +756,26 @@ impl Panel<'_, '_> {
             Sign::Output(Look::Speaker) => self.c.speaker(left, middle, 18.0, Some(1.0), sign, self.alpha),
             Sign::Output(Look::Headphones) => self.c.headphones(left, middle, 18.0, sign, self.alpha),
             Sign::Output(Look::Screen) => self.c.screen(left, middle, 18.0, sign, self.alpha),
+            Sign::Volume(percent, muted) => {
+                let (level, back) =
+                    (*percent as f64 / 100.0, if chosen { theme.accent } else { theme.background });
+                self.c.speaker(left, middle, 18.0, (!muted).then_some(level), sign, self.alpha);
+                let (from, to) = self.v.layout.row_bar();
+                if self.fits(to, 0.0) {
+                    const THICK: f64 = 6.0;
+                    let (x, top) = (self.x + from, middle - THICK / 2.0);
+                    self.c.body(x, top, to - from, THICK, THICK / 2.0, blend(back, ink, 0.25), self.alpha);
+                    let full = match (muted, chosen) {
+                        (true, _) => blend(back, ink, 0.5),
+                        (false, true) => ink,
+                        (false, false) => theme.accent,
+                    };
+                    let width = (level.min(1.0) * (to - from)).max(THICK);
+                    if *percent > 0 {
+                        self.c.body(x, top, width, THICK, THICK / 2.0, full, self.alpha);
+                    }
+                }
+            }
             Sign::Cable => self.c.plug(left, middle, 18.0, sign, self.alpha),
             Sign::Bell(rings) => self.c.bell(left + 9.0, middle, 17.0, !rings, sign, self.alpha),
             Sign::Message(id, icon, program) => match self.v.pictures.get(id) {

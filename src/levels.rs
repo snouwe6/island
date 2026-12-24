@@ -5,7 +5,7 @@ use crate::app::App;
 use crate::battery::{News, news};
 use crate::layout::Spot;
 use crate::message::{Kind, Tone};
-use crate::page::Page;
+use crate::page::{Act, Page};
 use crate::picker::steps;
 use crate::sound::Loudness;
 
@@ -73,10 +73,13 @@ impl App {
             self.sound_outputs = outputs;
             if self.page == Page::Sound {
                 self.refresh_page();
-                self.draw();
             }
         }
+        let row = self.level(Kind::Volume);
         let before = std::mem::replace(&mut self.loudness, news);
+        if self.page == Page::Sound && self.level(Kind::Volume) != row {
+            self.refresh_page();
+        }
         let Some(after) = &self.loudness else { return };
         if before.as_ref().is_none_or(|b| b.output != after.output) {
             self.sound_settles = now + SETTLING;
@@ -122,6 +125,9 @@ impl App {
     }
 
     fn show_for(&mut self, kind: Kind, before: Option<f64>, on_top: bool, seconds: f64) {
+        if kind == Kind::Volume && self.volume_row().is_some() {
+            return self.refresh_page(); // it is in sight already
+        }
         let (Some((level, _)), true) = (self.level(kind), self.config.messages.shows(kind)) else { return };
         let now = self.now();
         let beside = if kind == Kind::Battery { 1.0 } else { 0.0 };
@@ -172,7 +178,7 @@ impl App {
         self.show_level(kind, before, true);
     }
 
-    fn mute(&mut self) {
+    pub fn mute(&mut self) {
         let (Some(sound), Some(now)) = (&self.sound, &mut self.loudness) else { return };
         now.muted = !now.muted;
         sound.mute(now.muted);
@@ -206,13 +212,37 @@ impl App {
         };
         match self.layout.spot(self.on_island(), self.shape.width, self.is_open()) {
             Some(Spot::Bar(level)) => {
-                self.dragged = Some(kind);
+                (self.dragged, self.dragged_on_row) = (Some(kind), false);
                 self.drag_to(kind, level);
             }
             Some(Spot::Symbol) if kind == Kind::Volume => self.mute(),
             Some(_) => {}
             None => return false,
         }
+        true
+    }
+
+    /// The volume's own row on the page Sound, among those found.
+    fn volume_row(&self) -> Option<usize> {
+        let is_it = |n: &usize| self.rows.get(*n).is_some_and(|row| row.act == Act::Mute);
+        self.picker.found.iter().position(is_it).filter(|_| self.is_open() && self.page == Page::Sound)
+    }
+
+    /// Left and Right belong to the volume while its row is the chosen one.
+    pub fn volume_is_chosen(&self) -> bool {
+        self.volume_row() == Some(self.picker.chosen)
+    }
+
+    /// The pointer pressed the bar on that row. True when that was for it.
+    pub fn press_volume(&mut self) -> bool {
+        let (from, to) = self.layout.row_bar();
+        let x = self.pointer().0;
+        let on_bar = (from - 8.0..=to + 8.0).contains(&x);
+        if !on_bar || self.volume_row().is_none() || self.pointed_app() != self.volume_row() {
+            return false;
+        }
+        (self.dragged, self.dragged_on_row) = (Some(Kind::Volume), true);
+        self.drag_to(Kind::Volume, self.layout.along_row(x));
         true
     }
 
@@ -226,7 +256,10 @@ impl App {
     pub fn drag_level(&mut self) -> bool {
         self.keep_message();
         let Some(kind) = self.dragged else { return false };
-        let level = self.layout.along(self.on_island().0, self.shape.width, self.is_open());
+        let level = match self.dragged_on_row {
+            true => self.layout.along_row(self.pointer().0),
+            false => self.layout.along(self.on_island().0, self.shape.width, self.is_open()),
+        };
         self.drag_to(kind, level);
         true
     }

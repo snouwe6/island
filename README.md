@@ -31,7 +31,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | switch between list and icons | the tab Settings, or Ctrl+I |
 | colour the icons like the wallpaper | the tab Settings, or Ctrl+T |
 | choose where the clock stays | the tab Settings, or Ctrl+P: it follows the window in use, visits new windows, or stays at the top |
-| change the volume | two fingers over the clock |
+| change the volume | two fingers over the clock, or the tab Sound |
 | set volume or brightness | drag the bar that shows when they change |
 | another song | two fingers sideways over the clock while music plays |
 | join a network, connect a headset | the tabs Wi-Fi and Bluetooth, or Ctrl+N and Ctrl+B |

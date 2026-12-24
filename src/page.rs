@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::apps::App as Program;
 use crate::bluetooth::{self, Bluetooth};
 use crate::clock;
+use crate::message::{Kind, Tone};
 use crate::network::{self, Lock, Network, Radio, Trouble};
 use crate::notice::Notice;
 use crate::outputs::{self, Look, Output};
@@ -54,6 +55,8 @@ pub enum Sign {
     Cable,
     Bluetooth,
     Output(Look),
+    /// How loud in percent, with a bar on the row, and whether it is muted.
+    Volume(u32, bool),
     /// Do not disturb: on or off.
     Bell(bool),
     /// The picture that came with this notification, else the icon of this name, else the program's letter.
@@ -80,6 +83,7 @@ pub enum Act {
     Output(Output),
     /// The next of: off, for an hour, on.
     Quiet,
+    Mute,
     /// To the program that sent this notification.
     Message(u32),
     Set(Setting),
@@ -215,6 +219,18 @@ fn bluetooth_rows(blue: &Bluetooth) -> Vec<Row> {
         }
     }));
     rows
+}
+
+fn volume_row(level: f64, muted: bool) -> Row {
+    let percent = (level * 100.0).round() as u32;
+    Row {
+        name: "Volume".into(),
+        detail: if muted { "Muted".into() } else { format!("{percent}%") },
+        sign: Sign::Volume(percent, muted),
+        act: Act::Mute,
+        key: "volume".into(),
+        ..Default::default()
+    }
 }
 
 fn output_rows(all: &[Output], blue: &Bluetooth) -> Vec<Row> {
@@ -418,7 +434,11 @@ impl App {
             Page::Programs => vec![],
             Page::Network => network_rows(&self.radios.net),
             Page::Bluetooth => bluetooth_rows(&self.radios.blue),
-            Page::Sound => output_rows(&self.sound_outputs, &self.radios.blue),
+            Page::Sound => {
+                let volume = self.level(Kind::Volume).map(|(now, tone)| volume_row(now, tone == Tone::Muted));
+                let outputs = output_rows(&self.sound_outputs, &self.radios.blue);
+                volume.into_iter().chain(outputs).collect()
+            }
             Page::Settings => setting_rows(self.grid, self.tinted, self.place.names().1, self.dots),
             Page::Messages => {
                 let list = self.notices.stage.list();
@@ -477,6 +497,10 @@ impl App {
             }
             Act::Quiet => {
                 self.next_quiet();
+                Ok(())
+            }
+            Act::Mute => {
+                self.mute();
                 Ok(())
             }
             Act::Message(id) => {

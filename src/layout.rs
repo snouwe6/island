@@ -372,6 +372,17 @@ impl Layout {
         (inside && (0.0..count as f64).contains(&place)).then_some(place as usize)
     }
 
+    /// The bar on a row begins and ends here, between its name and its number.
+    pub fn row_bar(&self) -> (f64, f64) {
+        (EDGE + 100.0, self.panel.0 - EDGE - 48.0)
+    }
+
+    /// The level at this distance from the panel's left edge.
+    pub fn along_row(&self, x: f64) -> f64 {
+        let (from, to) = self.row_bar();
+        ((x - from) / (to - from)).clamp(0.0, 1.0)
+    }
+
     /// The words at the right end of the search field.
     pub fn is_beside_field(&self, (x, y): (f64, f64)) -> bool {
         self.is_field((x, y)) && x >= self.panel.0 - EDGE - BESIDE_FIELD

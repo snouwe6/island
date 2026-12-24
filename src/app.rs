@@ -125,6 +125,8 @@ pub struct App {
     pub warned: Option<u8>,
     /// The bar the pointer holds.
     pub dragged: Option<Kind>,
+    /// That bar is on a row of the page Sound.
+    pub dragged_on_row: bool,
 
     /// What plays, and showing it. `music.rs` has what it does.
     pub music: Music,
@@ -213,6 +215,7 @@ impl App {
             power: None,
             warned: None,
             dragged: None,
+            dragged_on_row: false,
             music: Music::default(),
             radios: Radios::default(),
             timers: Timers::new(),
@@ -644,7 +647,7 @@ impl App {
         if self.press_level() || self.press_card() {
             return;
         }
-        if self.press_player(self.pointer()) {
+        if self.press_volume() || self.press_player(self.pointer()) {
             return self.draw();
         }
         if !self.is_open() {

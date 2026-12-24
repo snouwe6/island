@@ -34,6 +34,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 use xkbcommon::xkb;
 
 use crate::app::{App, FALL, MAIN};
+use crate::message::Kind;
 use crate::page::Page;
 use crate::sheet::Sheet;
 
@@ -335,6 +336,8 @@ impl App {
             KEY_ISO_Left_Tab => self.choose(-1),
             KEY_Right if self.is_grid() => self.choose(1),
             KEY_Left if self.is_grid() => self.choose(-1),
+            KEY_Right if self.volume_is_chosen() => _ = self.call_level(Kind::Volume, "up"),
+            KEY_Left if self.volume_is_chosen() => _ = self.call_level(Kind::Volume, "down"),
             KEY_Down => self.choose(row),
             KEY_Up => self.choose(-row),
             KEY_Page_Down => self.choose(page),

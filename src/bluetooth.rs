@@ -230,7 +230,7 @@ impl Office {
 
     /// Questions from BlueZ, and from anybody else on the bus: those get a no.
     fn answer_calls(&mut self) -> Result<(), Problem> {
-        while let Some(call) = self.bus.connection.try_get_call() {
+        while let Some(call) = self.bus.question() {
             let header = call.dynheader.clone();
             let method = header.member.clone().unwrap_or_default();
             let said = call.unmarshall_all().map(|m| m.params.iter().map(value).collect::<Vec<_>>());

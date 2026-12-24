@@ -18,6 +18,31 @@ def tell(*words):
     print(*words, flush=True)
 
 
+def at_a_bad_moment(bus, question):
+    """Ask while the island waits for the list of devices: just before that answer. It once missed those."""
+    answered = asyncio.get_running_loop().create_future()
+
+    def before_the_list(message):
+        if message.member == "GetManagedObjects":
+            bus.remove_message_handler(before_the_list)
+            bus._call(question, lambda reply, problem: answered.set_result(reply))
+
+    bus.add_message_handler(before_the_list)
+    return answered
+
+
+def agents_question(member, signature, body):
+    return Message(destination=Agents.owner, path="/island/agent", member=member, interface="org.bluez.Agent1",
+                   signature=signature, body=body)
+
+
+def said_yes(reply):
+    # Hanging up is no answer.
+    if reply.error_name not in (None, "org.bluez.Error.Rejected"):
+        tell("odd answer", reply.error_name)
+    return reply.error_name is None
+
+
 class Agents(ServiceInterface):
     agent = None
     # Whose it is. BlueZ asks nobody else.
@@ -107,20 +132,12 @@ class Device(ServiceInterface):
     @method()
     async def Pair(self):
         tell("pair", self.called)
-        answer = await self.ask_agent("RequestConfirmation", "ou", [self.path, 4711])
+        answer = said_yes(await Device.asked)
         tell("answer", "yes" if answer else "no")
         if not answer:
             raise DBusError("org.bluez.Error.AuthenticationRejected", "Authentication Rejected")
         self.paired = True
         self.emit_properties_changed({"Paired": True})
-
-    async def ask_agent(self, member, signature, body):
-        reply = await self.bus.call(Message(destination=Agents.owner, path="/island/agent", member=member,
-                                            interface="org.bluez.Agent1", signature=signature, body=body))
-        # Hanging up is no answer.
-        if reply.error_name not in (None, "org.bluez.Error.Rejected"):
-            tell("odd answer", reply.error_name)
-        return reply.error_name is None
 
     @method()
     async def Connect(self):
@@ -158,6 +175,8 @@ async def main():
     def notice(message):
         if message.member == "RegisterAgent":
             Agents.owner = message.sender
+        if message.member == "Pair":  # now, because the island asks for the list right after it
+            Device.asked = at_a_bad_moment(bus, agents_question("RequestConfirmation", "ou", [message.path, 4711]))
 
     bus.add_message_handler(notice)
     bus.export(HCI, Adapter())
@@ -174,8 +193,8 @@ async def main():
     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(lines), sys.stdin)
     while line := (await lines.readline()).decode().strip():
         if line == "stranger":
-            said = await devices[1].ask_agent("RequestConfirmation", "ou", [devices[1].path, 1])
-            tell("stranger", "yes" if said else "no")
+            said = await bus.call(agents_question("RequestConfirmation", "ou", [devices[1].path, 1]))
+            tell("stranger", "yes" if said_yes(said) else "no")
 
 
 asyncio.run(main())

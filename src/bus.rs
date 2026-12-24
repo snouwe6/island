@@ -4,7 +4,7 @@
 //! something or the island wishes something; then it reads everything it shows with one question. The
 //! island itself never waits: it reads what the thread wrote down last.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -127,6 +127,8 @@ pub fn system() -> Result<RpcConn, Problem> {
 
 pub struct Bus {
     pub connection: RpcConn,
+    /// Questions for us, oldest first.
+    questions: VecDeque<MarshalledMessage>,
     /// Its name on the bus, such as `org.bluez`.
     service: &'static str,
 }
@@ -145,7 +147,7 @@ pub enum Woken {
 
 impl Bus {
     pub fn connect(service: &'static str) -> Result<Bus, Problem> {
-        let mut bus = Bus { connection: system()?, service };
+        let mut bus = Bus { connection: system()?, questions: VecDeque::new(), service };
         bus.listen(&format!(
             "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{service}'"
         ))?;
@@ -188,6 +190,11 @@ impl Bus {
         settled(self.connection.wait_response(number, Timeout::Duration(PATIENCE))?)
     }
 
+    /// A question somebody asked us.
+    pub fn question(&mut self) -> Option<MarshalledMessage> {
+        self.questions.pop_front().or_else(|| self.connection.try_get_call())
+    }
+
     /// Say no to a question, with the name of an error.
     pub fn refuse(&mut self, question: &DynamicHeader, name: &str) -> Result<(), Problem> {
         refuse(&mut self.connection, question, name)
@@ -226,7 +233,11 @@ impl Bus {
     pub fn wait(&mut self, bell: &UnixStream, until: Option<Instant>) -> Result<Woken, Problem> {
         let mut news: Option<Instant> = None;
         loop {
-            // What came while an answer was awaited counts too.
+            // What came while an answer was awaited counts too: the socket will not wake us for it.
+            if let Some(question) = self.connection.try_get_call() {
+                self.questions.push_back(question);
+                return Ok(Woken::News);
+            }
             while self.connection.try_get_signal().is_some() {
                 news = news.or(Some(Instant::now() + BURST));
             }

@@ -19,6 +19,8 @@ use rustbus::params::{Base, Container, Param};
 use rustbus::wire::ObjectPath;
 use rustbus::{MessageBuilder, MessageType, RpcConn, standard_messages};
 
+use crate::bus::keep_to_ourselves;
+
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
@@ -289,7 +291,7 @@ struct Bus {
 
 impl Bus {
     fn connect() -> Result<Bus, Problem> {
-        let connection = RpcConn::session_conn(Timeout::Duration(PATIENCE))?;
+        let connection = keep_to_ourselves(RpcConn::session_conn(Timeout::Duration(PATIENCE))?);
         let mut bus = Bus { connection, all: BTreeMap::new(), counter: 0, listing: 0 };
         // Listen before asking who is there, so nobody slips in between.
         for rule in [

@@ -36,6 +36,8 @@ const SECRETS: std::ops::RangeInclusive<u32> = 7..=11;
 
 /// While somebody looks at the list, look around this often. A scan takes the card off its channel.
 const SCAN: Duration = Duration::from_secs(10);
+/// NetworkManager may show a connection this much later than it promised it.
+const APPEARS: Duration = Duration::from_secs(2);
 /// Joining may take this long.
 const PATIENCE: Duration = Duration::from_secs(45);
 
@@ -128,7 +130,9 @@ struct Attempt {
     active: String,
     /// The profile that was made for it, to be removed when it fails.
     made: Option<String>,
-    until: Instant,
+    /// It was there, so when it is gone it has failed.
+    seen: bool,
+    begun: Instant,
 }
 
 struct Office {
@@ -176,7 +180,10 @@ impl Office {
                 self.scan = Instant::now() + SCAN;
                 self.look_around(&all);
             }
-            let until = [self.watched.then_some(self.scan), self.attempt.as_ref().map(|a| a.until)];
+            let until = [
+                self.watched.then_some(self.scan),
+                self.attempt.as_ref().map(|a| a.begun + if a.seen { PATIENCE } else { APPEARS }),
+            ];
             match self.bus.wait(&desk.bell, until.into_iter().flatten().min())? {
                 Woken::Over => return Ok(()),
                 Woken::News => self.read_profiles()?,
@@ -285,7 +292,8 @@ impl Office {
             lock,
             active: paths.last().cloned().unwrap_or_default(),
             made: made.then(|| paths[0].clone()),
-            until: Instant::now() + PATIENCE,
+            seen: false,
+            begun: Instant::now(),
         });
         Ok(())
     }
@@ -308,13 +316,15 @@ impl Office {
 
     /// Did it work out?
     fn follow_attempt(&mut self, all: &Objects) {
-        let Some(attempt) = &self.attempt else { return };
+        let Some(attempt) = &mut self.attempt else { return };
         let state = get(all, &attempt.active, ACTIVE, "State").and_then(Value::number);
-        let late = Instant::now() >= attempt.until;
+        attempt.seen |= state.is_some();
+        let (seen, waited) = (attempt.seen, attempt.begun.elapsed());
         match state {
             Some(ACTIVATED) => self.attempt = None,
+            None if !seen && waited < APPEARS => {}
             Some(DEACTIVATED) | None => self.give_up(all, "it did not work"),
-            Some(_) if late => self.give_up(all, "it takes too long"),
+            Some(_) if waited >= PATIENCE => self.give_up(all, "it takes too long"),
             Some(_) => {}
         }
     }

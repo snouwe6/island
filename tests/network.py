@@ -6,7 +6,7 @@ from helpers import *
 
 import dbus
 
-NM, PSK = "org.freedesktop.NetworkManager", 0x100
+NM, PSK, MOCK = "org.freedesktop.NetworkManager", 0x100, "org.freedesktop.DBus.Mock"
 system = start_system_bus()
 mock = subprocess.Popen([sys.executable, "-m", "dbusmock", "--system", "--template", "networkmanager"],
                         stdout=subprocess.DEVNULL)
@@ -26,6 +26,13 @@ def says(words, seconds=3):
     while words not in (now := island("wifi")) and time.time() < end:
         time.sleep(0.05)
     return words in now
+
+
+def until_gone(words, seconds=3):
+    end = time.time() + seconds
+    while words in (now := island("wifi")) and time.time() < end:
+        time.sleep(0.05)
+    return words not in now
 
 
 def calls(name):
@@ -88,6 +95,20 @@ made = bus.get_object(NM, f"{PATH}/Settings/made")
 time.sleep(0.3)
 check("what was made for it is removed", len(made.GetMethodCalls("Delete", dbus_interface="org.freedesktop.DBus.Mock")) == 1)
 check("the password is not kept", "wrong horse" not in island("wifi") + island("state"))
+
+# NetworkManager is slow, and shows the new connection only after it has answered.
+make.AddMethod(NM, "AddAndActivateConnection", "a{sa{sv}}oo", "oo",
+               f"ret = (dbus.ObjectPath('{PATH}/Settings/made'), dbus.ObjectPath('{PATH}/ActiveConnection/78'))")
+password("right horse")
+time.sleep(0.6)
+early = island("wifi")
+root.AddObject(f"{PATH}/ActiveConnection/78", f"{NM}.Connection.Active",
+               {"State": dbus.UInt32(1), "Id": "Home", "Type": "802-11-wireless"}, dbus.Array([], signature="(ssss)"))
+time.sleep(0.4)
+check("a slow answer is no failure", "joining: Home" in early and "failed" not in early, early)
+bus.get_object(NM, f"{PATH}/ActiveConnection/78").UpdateProperties(
+    f"{NM}.Connection.Active", {"State": dbus.UInt32(2)}, dbus_interface=MOCK)
+check("and then it is joined", says("wi-fi on") and until_gone("joining"), island("wifi"))
 
 scans = lambda: len(device.GetMethodCalls("RequestScan", dbus_interface="org.freedesktop.DBus.Mock"))
 check("it scans while somebody looks", scans() == 1, scans())

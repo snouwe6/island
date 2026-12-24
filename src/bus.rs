@@ -102,17 +102,27 @@ impl Value {
 
 // ── The connection ───────────────────────────────────────────────────────────────────────────────────
 
+/// Programs the island starts, such as curl, must not get the connection too. rustbus leaves it open for them.
+pub fn keep_to_ourselves(connection: RpcConn) -> RpcConn {
+    // SAFETY: plain call on a file that is open.
+    unsafe { libc::fcntl(connection.conn().as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    connection
+}
+
 /// The system's bus. `DBUS_SYSTEM_BUS_ADDRESS` names another one, for tests: rustbus does not look at it,
 /// and a test must never switch the real radio.
 pub fn system() -> Result<RpcConn, Problem> {
     let address = env::var("DBUS_SYSTEM_BUS_ADDRESS").ok().filter(|a| !a.is_empty());
-    let Some(address) = address else { return Ok(RpcConn::system_conn(Timeout::Duration(PATIENCE))?) };
+    let Some(address) = address else {
+        return Ok(keep_to_ourselves(RpcConn::system_conn(Timeout::Duration(PATIENCE))?));
+    };
     let path = address.strip_prefix("unix:path=").ok_or("only unix:path= addresses are understood")?;
     let path = path.split(',').next().unwrap_or(path);
     if !std::path::Path::new(path).exists() {
         return Err(format!("there is no bus at {path}").into());
     }
-    Ok(RpcConn::connect_to_path(nix::sys::socket::UnixAddr::new(path)?, Timeout::Duration(PATIENCE))?)
+    let address = nix::sys::socket::UnixAddr::new(path)?;
+    Ok(keep_to_ourselves(RpcConn::connect_to_path(address, Timeout::Duration(PATIENCE))?))
 }
 
 pub struct Bus {

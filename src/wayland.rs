@@ -30,6 +30,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 use xkbcommon::xkb;
 
 use crate::app::{App, FALL, MAIN};
+use crate::page::Page;
 use crate::sheet::Sheet;
 
 /// The left button, as Linux numbers it.
@@ -287,16 +288,19 @@ impl App {
         let page = row * self.picker.places.rows as isize;
         match key {
             KEY_Escape => self.back(),
-            KEY_Return | KEY_KP_Enter => self.launch(),
+            KEY_Return | KEY_KP_Enter => self.enter(),
             KEY_Tab => self.choose(1),
             KEY_ISO_Left_Tab => self.choose(-1),
-            KEY_Right if self.grid => self.choose(1),
-            KEY_Left if self.grid => self.choose(-1),
+            KEY_Right if self.is_grid() => self.choose(1),
+            KEY_Left if self.is_grid() => self.choose(-1),
             KEY_Down => self.choose(row),
             KEY_Up => self.choose(-row),
             KEY_Page_Down => self.choose(page),
             KEY_Page_Up => self.choose(-page),
             KEY_BackSpace => self.erase(ctrl),
+            KEY_n if ctrl => self.turn_to(Page::Network),
+            KEY_b if ctrl => self.turn_to(Page::Bluetooth),
+            KEY_i | KEY_p | KEY_t if ctrl && self.page != Page::Programs => {}
             KEY_i if ctrl => self.set_view(!self.grid),
             KEY_p if ctrl => self.set_place(self.place.next()),
             KEY_t if ctrl => self.set_tint(!self.tinted),

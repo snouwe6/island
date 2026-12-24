@@ -4,7 +4,7 @@ A clock at the top of the screen that becomes whatever is needed. Closed, it is 
 
 It is made for the [Umbriel](docs/umbriel.md) window manager, in plain Rust with its own drawing: about 8 MB of memory, no processor time at rest.
 
-It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume, brightness, battery and music. [docs/design.md](docs/design.md) says what comes next.
+It is young. So far it has the clock, the program picker, swipes, sitting and falling windows, volume, brightness, battery, music, networks and Bluetooth. [docs/design.md](docs/design.md) says what comes next.
 
 ## Try it
 
@@ -33,6 +33,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | change the volume | two fingers over the clock |
 | set volume or brightness | drag the bar that shows when they change |
 | another song | two fingers sideways over the clock while music plays |
+| join a network, connect a headset | the words Wi-Fi and Bluetooth at the bottom, or Ctrl+N and Ctrl+B |
 | pause, jump in a song | the player on the open panel |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |
 

@@ -22,6 +22,7 @@ mod message;
 mod motion;
 mod music;
 mod network;
+mod page;
 mod paint;
 mod picker;
 mod players;
@@ -39,7 +40,7 @@ mod view;
 mod watch;
 mod wayland;
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -47,6 +48,7 @@ use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
+use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalList, registry_queue_init};
 use wayland_client::{Connection, EventQueue, QueueHandle};
 
@@ -114,7 +116,7 @@ fn run() {
         app.here = only.clone();
     }
 
-    wait_and_act(&mut app, &mut queue, &listener);
+    wait_and_act(&mut app, &connection, &mut queue, &listener);
 
     if app.config.behaviour.pour {
         umbriel::pour(false);
@@ -158,7 +160,12 @@ fn start(globals: &GlobalList, qh: &QueueHandle<App>) -> App {
 }
 
 /// The heart: sleep until something happens, then act on it. At rest this uses no processor time.
-fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::unix::net::UnixListener) {
+fn wait_and_act(
+    app: &mut App,
+    connection: &Connection,
+    queue: &mut EventQueue<App>,
+    listener: &std::os::unix::net::UnixListener,
+) {
     let palette = |app: &App| PathBuf::from(theme::palette_file(&app.config.colours));
     let mut watch = Watch::new(&config::file(), &palette(app));
     let mut fingers = Fingers::new();
@@ -180,7 +187,11 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         }
         let timeout = app.alarms();
 
-        if queue.dispatch_pending(app).is_err() || queue.flush().is_err() {
+        let sent = queue.flush();
+        // The compositor is busy and takes no more just now. Go on when it does.
+        let full = matches!(&sent, Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock);
+        if queue.dispatch_pending(app).is_err() || (sent.is_err() && !full) {
+            say_why(connection);
             break;
         }
         let Some(screen) = queue.prepare_read() else { continue };
@@ -205,12 +216,18 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
         let mut polled: Vec<libc::pollfd> =
             sources.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        if full {
+            polled[0].events |= libc::POLLOUT;
+        }
         // SAFETY: `polled` is a list of this length and outlives the call.
         let woken = unsafe { libc::poll(polled.as_mut_ptr(), polled.len() as _, timeout) };
         let has = |i: usize| woken > 0 && polled[i].revents != 0;
 
         if has(0) {
-            if screen.read().is_err() {
+            let read = screen.read();
+            let nothing = matches!(&read, Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock);
+            if read.is_err() && !nothing {
+                say_why(connection);
                 break;
             }
         } else {
@@ -269,8 +286,20 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             }
         }
         if queue.dispatch_pending(app).is_err() {
+            say_why(connection);
             break;
         }
+    }
+}
+
+/// The compositor is gone, or did not like something the island asked for.
+fn say_why(connection: &Connection) {
+    match connection.protocol_error() {
+        Some(e) => eprintln!(
+            "island: the compositor refused: {} (code {}, {}@{})",
+            e.message, e.code, e.object_interface, e.object_id
+        ),
+        None => eprintln!("island: the compositor is gone"),
     }
 }
 

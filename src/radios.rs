@@ -1,4 +1,4 @@
-//! Network and Bluetooth on the island. So far only as functions; the pages come next.
+//! Network and Bluetooth on the island: hearing both, and their functions. Their pages are in `page.rs`.
 //! What the services say is heard in `network.rs` and `bluetooth.rs`, each on a thread of its own that
 //! starts when somebody asks for the first time.
 
@@ -22,6 +22,14 @@ impl Radios {
     /// What to wait for in the main loop. -1 is nothing.
     pub fn fds(&self) -> [i32; 2] {
         [self.network.as_ref().map_or(-1, |n| n.fd()), self.bluetooth.as_ref().map_or(-1, |b| b.fd())]
+    }
+
+    pub fn ask_network(&mut self, wish: network::Wish) -> Result<(), String> {
+        self.network().map(|line| line.ask(wish))
+    }
+
+    pub fn ask_bluetooth(&mut self, wish: bluetooth::Wish) -> Result<(), String> {
+        self.bluetooth().map(|line| line.ask(wish))
     }
 
     fn network(&mut self) -> Result<&Line<Network, network::Wish>, String> {
@@ -48,12 +56,14 @@ impl App {
     pub fn hear_network(&mut self) {
         if let Some(network) = &self.radios.network {
             self.radios.net = network.read();
+            self.refresh_page();
         }
     }
 
     pub fn hear_bluetooth(&mut self) {
         if let Some(bluetooth) = &self.radios.bluetooth {
             self.radios.blue = bluetooth.read();
+            self.refresh_page();
         }
     }
 

@@ -22,6 +22,8 @@ The island prints what goes wrong in the terminal it was started from. Start the
 | Music plays and nothing shows | The player does not speak MPRIS (mpv needs the plugin `mpv-mpris`), or it is in `ignore`. `island msg music` says what the island knows |
 | No cover | The player names none, or it is on the internet and `curl` is missing or `download_covers` is off |
 | The bars stand still while music plays | It plays on another output than the one in use, or `bars = false` |
+| "Nothing heard from Wi-Fi" or "from Bluetooth" | NetworkManager or BlueZ is not running, or the computer has no such radio. The terminal says more |
+| A device pairs and then disappears | Remove it on the device too, then pair it again. Both sides have to forget the old pairing |
 | Two bars at once | Another shell shows its own. Turn one of them off, here with `volume = false` under `[messages]` |
 | A letter instead of an icon | The program names an icon that is not in your icon theme, "Papirus" or "hicolor" |
 | Dots instead of figures, and no words | It found no font. Put `share/fonts/InterVariable.ttf` back, or set `file` under `[font]` |

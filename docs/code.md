@@ -38,7 +38,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `players.rs` | Hears the players and tells them what to do, on a thread of its own. Which one is shown, and which reports to believe |
 | `cover.rs` | Fetches the cover and makes it small, on a thread |
 | `bars.rs` | Listens to the output and turns the sound into four numbers, only while they can be seen |
-| `radios.rs` | Network and Bluetooth: their functions. Pages on the panel come next |
+| `page.rs` | The pages of the panel: which rows there are, what they do, and the field for a password |
+| `radios.rs` | Network and Bluetooth: hearing both, and their functions |
 | `network.rs` | Talks with NetworkManager, on a thread: what is in range, joining, wrong passwords |
 | `bluetooth.rs` | Talks with BlueZ, on a thread: devices, pairing with a number to compare |
 | `bus.rs` | What those two share: the system's bus, plain values, a thread that tells only what changed |
@@ -89,6 +90,8 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 4. use it. `App::reload_config` runs when the file changes; if your setting needs more than a new picture, do that there.
 
 **Add something that moves:** a spring in `motion.rs`. Add it to the lists in `all` and `tick`, so it moves and keeps the pictures coming.
+
+**Add a page to the panel:** a name in `Page`, its rows in `page_rows` and its hint in `field_hint`, all in `page.rs`, a key in `wayland.rs`, a word in `Switch` in `layout.rs`. A row says what Enter does with its `Act`. Choosing, scrolling, searching and fingers are there already.
 
 **Show something new for a moment:** a kind in `message.rs`, a source that wakes `wait_and_act` in `main.rs` (a file descriptor, never a timer), a method like `App::hear` in `levels.rs` that calls `show_level`, and its symbol in `view.rs`. The first value after the start is not a change, so do not show it.
 

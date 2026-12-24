@@ -131,6 +131,7 @@ pub struct Panel {
     pub width: f64,
     pub height: f64,
     pub corner: f64,
+    pub pages: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -235,7 +236,7 @@ impl Default for Clock {
 
 impl Default for Panel {
     fn default() -> Self {
-        Panel { width: 520.0, height: 436.0, corner: 28.0 }
+        Panel { width: 520.0, height: 436.0, corner: 28.0, pages: true }
     }
 }
 

@@ -46,7 +46,15 @@ impl Picker {
         } else {
             self.query.pop();
         }
-        self.search();
+    }
+
+    /// The programs were replaced by others, of which `same` is the one that was chosen before.
+    pub fn replaced(&mut self, query: &str, same: Option<usize>) {
+        let row = self.first_row();
+        self.found = apps::find(&self.apps, query);
+        self.chosen = same.and_then(|n| self.found.iter().position(|f| *f == n)).unwrap_or(0);
+        self.first = row.min(self.last_first_row()) * self.places.columns;
+        self.scroll_to_chosen();
     }
 
     /// Move the choice by this many programs. False if it was already at the end.

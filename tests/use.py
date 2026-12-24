@@ -3,6 +3,7 @@
     tests/run python3 tests/use.py target/release/island
 """
 import signal
+import socket
 import time
 
 from helpers import *
@@ -88,7 +89,7 @@ island("close")
 time.sleep(0.6)
 check("nonsense does no harm", process.poll() is None and state()["open"] == 0)
 
-size, frames = memory(process), state()
+size, frames = own_memory(process), state()
 for _ in range(50):
     island("open")
     time.sleep(0.13)
@@ -98,15 +99,46 @@ time.sleep(1)
 after = state()
 shown, late = after["frames"] - frames["frames"], after["late"] - frames["late"]
 check("smooth", shown > 400 and late <= shown / 100, f"{shown} pictures, {late} late")
-check("memory does not grow", memory(process) - size < 2, f"{size} -> {memory(process)} MB")
+check("memory does not grow", own_memory(process) - size < 2, f"{size} -> {own_memory(process)} MB")
 used, frames = processor_time(process), state()["drawn"]
 time.sleep(3)
 check("rests", processor_time(process) - used <= 10 and state()["drawn"] - frames <= 1)
+
+# The compositor hangs for a while, as it can under heavy load, and a lot is asked of the island meanwhile.
+compositor = int(os.environ["UMBRIEL_PID"])
+os.kill(compositor, signal.SIGSTOP)
+for n in range(600):
+    island("open" if n % 2 else "close")
+os.kill(compositor, signal.SIGCONT)
+time.sleep(1)
+check("the island outlives a compositor that hangs", process.poll() is None and island("close") == "ok", process.poll())
+time.sleep(0.5)
 
 process.send_signal(signal.SIGTERM)
 time.sleep(0.5)
 check("stops when asked", process.poll() == 0, process.poll())
 check("gives Umbriel its own animations back", umbriel_setting("animation.windows_in") == own_animation)
+
+# Umbriel hangs, and so many wait for it that it takes no more calls. The island still stops when asked.
+process = start_island()
+os.kill(compositor, signal.SIGSTOP)
+waiting = []
+while True:
+    line = socket.socket(socket.AF_UNIX)
+    line.setblocking(False)
+    try:
+        line.connect(os.environ["UMBRIEL_SOCKET"])
+    except BlockingIOError:
+        break
+    waiting.append(line)
+process.send_signal(signal.SIGTERM)
+try:
+    ended = process.wait(4)
+except subprocess.TimeoutExpired:
+    ended = "still there"
+    process.kill()
+os.kill(compositor, signal.SIGCONT)
+check("it stops although the compositor hangs", ended == 0, ended)
 window.terminate()
 keyboard.terminate()
 finish()

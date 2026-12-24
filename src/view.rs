@@ -8,9 +8,10 @@ use crate::clock::Now;
 use crate::config::{Place, Shown};
 use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
-use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MUSIC, PLAYER_HEIGHT, Switch, Touch};
+use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MUSIC, PAGE, PLAYER_HEIGHT, Switch, Touch};
 use crate::message::{Kind, Tone};
 use crate::motion::{Motion, music_room};
+use crate::page::{Page, Row, Sign};
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
 use crate::players::Player;
@@ -29,6 +30,14 @@ pub struct View<'a> {
     pub figures: Option<&'a Figures>,
     /// Icons instead of a list.
     pub grid: bool,
+    /// Rows instead of programs, on every page but the first.
+    pub page: Page,
+    pub rows: &'a [Row],
+    /// The text of the search field, and what it says while it is empty.
+    pub field: &'a str,
+    pub hint: &'a str,
+    /// Show the words for the pages.
+    pub pages: bool,
     pub tinted: bool,
     pub place: Place,
     /// Settings of the same names.
@@ -399,9 +408,11 @@ impl Panel<'_, '_> {
                 self.alpha,
             );
         }
-        let query = &self.v.picker.query;
+        let query = self.v.field;
         if query.is_empty() {
-            self.text("Search", EDGE + 6.0, top + 12.0, 16.0, theme.dim);
+            let room = self.right - self.x - 2.0 * EDGE - 6.0;
+            let hint = self.words.shorten(self.v.hint, 16.0, room, self.c.scale);
+            self.text(&hint, EDGE + 6.0, top + 12.0, 16.0, theme.dim);
         } else {
             self.text(query, EDGE, top + 12.0, 16.0, theme.ink);
         }
@@ -463,7 +474,7 @@ impl Panel<'_, '_> {
         let v = self.v;
         let rise = v.motion.rise.value;
         let whole = self.alpha;
-        for (_, _, row, app) in v.picker.around(v.motion.scroll.value) {
+        for (n, _, row, app) in v.picker.around(v.motion.scroll.value) {
             let (_, y) = v.picker.places.corner(0.0, row);
             self.alpha = whole * self.in_sight(row);
             if self.alpha <= 0.0 || !self.fits(0.0, y + v.picker.places.height * self.in_sight(row)) {
@@ -472,6 +483,12 @@ impl Panel<'_, '_> {
             let chosen = self.is_chosen(0, row);
             let colour = if chosen { v.theme.on_accent } else { v.theme.ink };
             let mut x = EDGE;
+            if v.page != Page::Programs {
+                if let Some(entry) = v.picker.found.get(n).and_then(|n| v.rows.get(*n)) {
+                    self.row(entry, y + rise, chosen);
+                }
+                continue;
+            }
             if v.icons_in_list {
                 let size = icon_size(false, false);
                 self.icon(app.icon.as_str(), &app.name, x - 2.0, y + 7.0 + rise, size, chosen);
@@ -485,6 +502,35 @@ impl Panel<'_, '_> {
             }
         }
         self.alpha = whole;
+    }
+
+    /// One row of a page: its sign, its name, and at the end how it is.
+    fn row(&mut self, row: &Row, y: f64, chosen: bool) {
+        let theme = self.v.theme;
+        let ink = if chosen { theme.on_accent } else { theme.ink };
+        let sign = match () {
+            _ if chosen => theme.on_accent,
+            _ if row.bright => theme.accent,
+            _ => theme.dim,
+        };
+        let (left, middle) = (self.x + EDGE, self.y + y + 19.0);
+        match row.sign {
+            Sign::Wifi(strength) => {
+                // None at all is a radio that is off.
+                let waves = (strength as usize).div_ceil(34);
+                self.c.waves(left, middle, 18.0, waves, sign, self.alpha);
+            }
+            Sign::Bluetooth => self.c.rune(left, middle, 18.0, sign, self.alpha),
+            Sign::Cable => self.c.plug(left, middle, 18.0, sign, self.alpha),
+            Sign::Nothing => {}
+        }
+        let width = self.words.width(&row.detail, 13.0, self.c.scale);
+        let detail = if chosen { theme.on_accent } else { theme.dim };
+        self.text_right(&row.detail, EDGE, y + 10.0, 13.0, detail);
+        let x = if row.sign == Sign::Nothing { EDGE } else { EDGE + 30.0 };
+        let room = self.v.layout.panel.0 - x - EDGE - width - 16.0;
+        let name = self.words.shorten(&row.name, 15.0, room, self.c.scale);
+        self.text(&name, x, y + 9.0, 15.0, ink);
     }
 
     fn grid(&mut self) {
@@ -610,6 +656,12 @@ impl Panel<'_, '_> {
     fn footer(&mut self) {
         let v = self.v;
         let y = v.layout.footer();
+        if v.page != Page::Programs {
+            let room = v.layout.panel.0 - 2.0 * EDGE;
+            let (text, colour) = v.trouble.map_or(("Back", v.theme.dim), |t| (t, v.theme.alarm));
+            let text = self.words.shorten(text, 12.0, room, self.c.scale);
+            return self.text(&text, EDGE, y, 12.0, colour);
+        }
         let from_right = |s: Switch| v.layout.panel.0 - v.layout.switch_end(s);
         self.text_right(
             if v.grid { "List" } else { "Icons" },
@@ -632,6 +684,10 @@ impl Panel<'_, '_> {
         let room = v.layout.footer_room(last);
         if room < 40.0 {
             return; // a very narrow panel
+        }
+        if v.pages && room > 2.0 * PAGE + 14.0 {
+            self.text("Wi-Fi", EDGE, y, 12.0, v.theme.dim);
+            return self.text("Bluetooth", EDGE + PAGE, y, 12.0, v.theme.dim);
         }
         let (text, colour) = match (v.trouble, v.picker.chosen_app()) {
             (Some(trouble), _) => (trouble, v.theme.alarm),

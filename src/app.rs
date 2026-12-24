@@ -17,6 +17,7 @@ use crate::layout::{Layout, MUSIC, Switch};
 use crate::message::{Kind, Messages};
 use crate::motion::{Feels, Motion, music_room};
 use crate::music::Music;
+use crate::page::{Asking, Page, Row};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
@@ -115,6 +116,11 @@ pub struct App {
     /// What plays, and showing it. `music.rs` has what it does.
     pub music: Music,
     pub radios: Radios,
+    /// What the panel shows, and its rows if those are not programs.
+    pub page: Page,
+    pub rows: Vec<Row>,
+    /// The field asks for a password instead of searching.
+    pub asking: Option<Asking>,
 
     // Where it is.
     pub place: Place,
@@ -185,6 +191,9 @@ impl App {
             dragged: None,
             music: Music::default(),
             radios: Radios::default(),
+            page: Page::Programs,
+            rows: vec![],
+            asking: None,
             place: Place::Follow,
             visit: None,
             hidden: false,
@@ -234,7 +243,7 @@ impl App {
             place => place,
         };
         self.dots = self.config.clock.style == config::Style::Dots;
-        self.picker.rearrange(self.layout.places(self.grid));
+        self.picker.rearrange(self.layout.places(self.is_grid()));
         self.place_highlight();
     }
 
@@ -327,6 +336,7 @@ impl App {
         if open {
             self.fetch_icons();
         } else {
+            self.leave_page();
             self.picker.empty();
             self.move_to_seat();
         }
@@ -345,7 +355,8 @@ impl App {
 
     /// Have the icons drawn that the panel needs.
     pub fn fetch_icons(&mut self) {
-        if self.is_open() && (self.grid || self.config.apps.icons_in_list) {
+        let programs = self.page == Page::Programs;
+        if self.is_open() && programs && (self.grid || self.config.apps.icons_in_list) {
             let size = view::icon_size(self.grid, self.config.apps.names);
             self.icons.want(self.picker.apps.iter().map(|a| a.icon.as_str()), size, self.main.scale);
         }
@@ -366,7 +377,7 @@ impl App {
     // ── Choosing a program ───────────────────────────────────────────────────────────────────────
 
     /// Put the highlight at the chosen program at once, without a hop.
-    fn place_highlight(&mut self) {
+    pub fn place_highlight(&mut self) {
         let (column, row) = self.picker.position();
         self.motion.column.hold(column);
         self.motion.row.hold(row);
@@ -391,16 +402,20 @@ impl App {
         let now = self.now();
         let before = std::mem::take(&mut self.picker.found);
         self.picker.query = query;
-        self.picker.search();
+        if self.asking.is_some() {
+            self.picker.found = before.clone();
+        } else {
+            self.picker.search();
+            self.place_highlight();
+        }
         self.trouble = None;
-        self.place_highlight();
         if self.picker.found != before {
             self.motion.rise.hold(8.0);
             self.motion.rise.go(0.0, self.feels.highlight, now);
         }
         self.motion.pop.kick(50.0, self.feels.highlight, now);
-        let scale = self.main.scale;
-        let width = self.words.as_mut().map_or(0.0, |w| w.width(&self.picker.query, 16.0, scale));
+        let (scale, text) = (self.main.scale, self.field_text());
+        let width = self.words.as_mut().map_or(0.0, |w| w.width(&text, 16.0, scale));
         let end = if self.picker.query.is_empty() { 0.0 } else { width + 1.0 };
         self.motion.caret.hop(end, 5.0, self.feels.highlight, now);
     }
@@ -412,13 +427,29 @@ impl App {
         self.search(query);
     }
 
-    /// Escape: first empty the search, then close.
+    /// Escape: one step back. A password, the search, the page, the panel.
     pub fn back(&mut self) {
-        if self.picker.query.is_empty() { self.show(false, None) } else { self.search(String::new()) }
+        if self.asking.is_some() {
+            self.forget_password();
+        } else if !self.picker.query.is_empty() {
+            self.search(String::new());
+        } else if self.page != Page::Programs {
+            self.turn_to(Page::Programs);
+        } else {
+            self.show(false, None);
+        }
     }
 
-    /// Start the chosen program.
+    /// Enter: send the password, or do what the chosen row does.
+    pub fn enter(&mut self) {
+        if self.asking.is_some() { self.send_password() } else { self.launch() }
+    }
+
+    /// Start the chosen program, or do what the row of a page says.
     pub fn launch(&mut self) {
+        if self.page != Page::Programs {
+            return self.act();
+        }
         let Some(app) = self.picker.chosen_app() else { return };
         let command = match app.terminal {
             true => format!("{} {}", self.config.apps.in_terminal(std::env::var("TERMINAL").ok()), app.exec),
@@ -541,10 +572,17 @@ impl App {
         if !self.is_open() {
             self.show(true, None);
         } else if let Some(n) = self.pointed_app() {
+            self.forget_password(); // a row was meant, not the field
             self.choose(n as isize - self.picker.chosen as isize);
             self.launch();
         } else {
+            let on_page = self.page != Page::Programs;
             match self.layout.switch_at(self.pointer()) {
+                Some(Switch::Network | Switch::Bluetooth) if on_page => self.back(),
+                _ if on_page => {}
+                Some(Switch::Network) if self.shows_pages() => self.turn_to(Page::Network),
+                Some(Switch::Bluetooth) if self.shows_pages() => self.turn_to(Page::Bluetooth),
+                Some(Switch::Network | Switch::Bluetooth) => {}
                 Some(Switch::View) => self.set_view(!self.grid),
                 Some(Switch::Tint) => self.set_tint(!self.tinted),
                 // A message about trouble covers this word.
@@ -561,6 +599,12 @@ impl App {
     pub fn forget_held(&mut self) {
         (self.dragged, self.music.held) = (None, None);
         self.draw();
+    }
+
+    /// The words for the pages are in the footer, unless something else has to be there.
+    pub fn shows_pages(&self) -> bool {
+        let name_there = self.is_grid() && !self.config.apps.names;
+        self.config.panel.pages && self.trouble.is_none() && !name_there
     }
 
     /// The button is up again.
@@ -852,7 +896,12 @@ impl App {
             icons: &self.icons,
             now: &clock::now(self.config.clock.hours),
             figures: self.figures.as_ref().filter(|_| !self.dots),
-            grid: self.grid,
+            grid: self.is_grid(),
+            page: self.page,
+            rows: &self.rows,
+            field: &self.field_text(),
+            hint: &self.field_hint(),
+            pages: self.shows_pages(),
             tinted: self.tinted,
             place: self.place,
             names: self.config.apps.names,

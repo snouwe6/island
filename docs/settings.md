@@ -173,18 +173,24 @@ There is no keyboard on the screen yet, so searching needs a real one.
 
 ## Network and Bluetooth
 
-So far these are functions only; pages on the panel come next.
+The words Wi-Fi and Bluetooth at the bottom of the panel open a page: the networks around, or your devices. A page is a list like the programs, so arrows, typing, two fingers, the pointer and a finger work the same.
 
-```sh
-island msg wifi                     # how it is, and what is in range
-island msg wifi look                # keep looking around; "look off" ends that
-island msg wifi join Cafe One
-island msg wifi password            # asks for it, and passes it on to NetworkManager
-island msg bluetooth look
-island msg bluetooth connect Headset    # a new one is paired first; answer with yes or no
-```
+| To | Do |
+|---|---|
+| open a page | click its word, Ctrl+N for networks, Ctrl+B for Bluetooth, or `island msg page wifi` |
+| turn the radio on or off | Enter on the first row |
+| join or leave, connect or disconnect | Enter on the row |
+| give a password | type it when the field asks, then Enter. It shows as dots |
+| pair a new device | Enter on it, and compare the number with the one on the device |
+| go back | Escape, or the word Back |
 
-They need NetworkManager and BlueZ. A password is never written down by the island, and never part of a command, which others on the computer could read.
+- Networks and new devices are only searched for while their page is open.
+- A password goes straight to NetworkManager. The island does not keep it, and `island msg state` does not tell it. Closing the panel forgets what was typed.
+- An open network with the name of one you know with a password is shown as another one, and is never joined by itself.
+- Company networks (802.1X) and hidden ones have to be set up elsewhere once; then they can be joined here.
+- `pages = false` under `[panel]` takes the two words away. Keys and functions still work.
+
+They need NetworkManager and BlueZ. Everything is also a function, for scripts: `island msg wifi` and `island msg bluetooth` say how it is, and `island msg help` lists the rest. `island msg wifi password` asks for the password, because the words of a command can be read by everybody on the computer.
 
 ## Springs
 

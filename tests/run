@@ -18,6 +18,7 @@ unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY UMBRIEL_SOCKET PULSE_SERV
 
 umbriel -c "$here/umbriel.toml" >"$box/log" 2>&1 &
 umbriel=$!
+export UMBRIEL_PID=$umbriel
 trap 'kill $umbriel 2>/dev/null; wait $umbriel 2>/dev/null; rm -rf "$box"' EXIT
 
 for _ in $(seq 100); do
@@ -30,3 +31,12 @@ export WAYLAND_DISPLAY=$screen
 export UMBRIEL_SOCKET
 
 "$@"
+result=$?
+# A compositor that ends before the test does is worth knowing about.
+if ! kill -0 $umbriel 2>/dev/null; then
+  wait $umbriel
+  echo "FAIL the hidden Umbriel ended by itself, with code $?. Its last words:"
+  tail -15 "$box/log"
+  result=1
+fi
+exit $result

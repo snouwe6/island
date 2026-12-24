@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::app::App;
 use crate::config::Place;
 use crate::message::{Kind, Tone};
+use crate::page::Page;
 
 pub const FUNCTIONS: &[(&str, &str)] = &[
     ("open", "open the panel, ready to type"),
@@ -28,6 +29,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("brightness", "up, down or a number, like volume"),
     ("battery", "show how full it is, and whether the charger is in"),
     ("music", "toggle, play, pause, next, previous, jump SECONDS (or +10, -10); nothing says what plays"),
+    ("page", "open the panel with: programs, wifi or bluetooth"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
     ("reload", "read the settings and colours again, and look at the battery"),
@@ -82,6 +84,16 @@ impl App {
             "brightness" => return self.call_level(Kind::Brightness, rest),
             "battery" => return self.call_battery(),
             "music" => return self.call_music(rest),
+            "page" => {
+                let page = match rest {
+                    "programs" => Page::Programs,
+                    "wifi" => Page::Network,
+                    "bluetooth" => Page::Bluetooth,
+                    _ => return Err("takes programs, wifi or bluetooth".into()),
+                };
+                self.show(true, None);
+                self.turn_to(page);
+            }
             "wifi" => return self.call_wifi(rest),
             "bluetooth" => return self.call_bluetooth(rest),
             "reload" => {
@@ -144,7 +156,10 @@ impl App {
             "hidden": self.is_hidden(),
             "place": self.place.names().0,
             "keyboard": self.input.focused,
-            "query": self.picker.query,
+            "page": format!("{:?}", self.page).to_lowercase(),
+            // Never a password.
+            "query": if self.asking.is_some() { "" } else { &self.picker.query },
+            "asking": self.asking.as_ref().map(|a| &a.name),
             "found": found,
             "chosen": self.picker.chosen,
             "grid": self.grid,

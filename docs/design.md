@@ -84,6 +84,16 @@ Asked for by the owner: "the interface must be touch-friendly as well".
 | How big are the targets | rows 40, buttons 38 by 76, icons 97 by 80 points; WCAG asks for 24, Apple for 44 | 44 for rows too: one program less in sight. `columns` and the icon view give bigger ones |
 | Testing | the function `touch` | no tool can touch a hidden screen |
 
+## Network and Bluetooth (24 December)
+| Question | Chosen | Why not the others |
+|---|---|---|
+| Where | pages in the place of the programs, opened by two words | tiles that are always there: more to see every time, for something used now and then |
+| What a page is | other rows for the same list | a screen of its own: every key, finger and test once more |
+| Talking to the services | D-Bus on a thread each, started when first asked | `nmcli` and `bluetoothctl`: they can hang, and show passwords to every program |
+| Noticing changes | any signal, gathered for a quarter of a second, then one question for everything | following each property: more code, and one missed signal stays wrong |
+| The number while pairing | two rows, yes and no | a key or the field: no way to answer with a finger |
+| A no while pairing | written byte by byte | the library: it cannot send errors, and the device took it for a yes |
+
 ## Every function has a name
 Whatever a key, click or swipe does is a named function: `island msg open`. The same list feeds the search, so everything can be found without remembering a gesture. Umbriel's keys, corners and events call these with `island msg`, which writes one line to a socket.
 

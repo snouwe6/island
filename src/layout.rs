@@ -29,6 +29,8 @@ const ROOM: (f64, f64) = (104.0, 80.0);
 const SWITCH: f64 = 56.0;
 /// The one that says where the island stays is longer.
 const PLACE_SWITCH: f64 = 124.0;
+/// From the start of one word for a page to the next, at the left.
+pub const PAGE: f64 = 56.0;
 
 /// Size of the closed island while it shows a message: stretched, and as a card below the clock.
 const STRETCHED: f64 = 280.0;
@@ -146,6 +148,9 @@ pub enum Switch {
     Tint,
     /// Where the closed island stays.
     Place,
+    /// These open a page; on a page both are the way back.
+    Network,
+    Bluetooth,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -303,6 +308,12 @@ impl Layout {
         if !(self.footer() - 10.0..self.footer() + 26.0).contains(&y) {
             return None;
         }
+        let from_left = x - (EDGE - 10.0);
+        if (0.0..PAGE).contains(&from_left) {
+            return Some(Switch::Network);
+        } else if (PAGE..2.0 * PAGE + 24.0).contains(&from_left) {
+            return Some(Switch::Bluetooth);
+        }
         let from_right = self.panel.0 - EDGE + 10.0 - x;
         if (0.0..SWITCH).contains(&from_right) {
             Some(Switch::View)
@@ -321,6 +332,8 @@ impl Layout {
             Switch::View => 0.0,
             Switch::Tint => SWITCH,
             Switch::Place => 2.0 * SWITCH,
+            // They stand at the left.
+            Switch::Network | Switch::Bluetooth => return EDGE,
         };
         self.panel.0 - EDGE - before
     }
@@ -441,9 +454,11 @@ mod tests {
     #[test]
     fn footer_words_are_apart() {
         let l = Layout::new(&Config::default());
+        assert_eq!(l.switch_at((40.0, 408.0)), Some(Switch::Network));
+        assert_eq!(l.switch_at((110.0, 408.0)), Some(Switch::Bluetooth));
         assert_eq!(l.switch_at((480.0, 408.0)), Some(Switch::View));
         assert_eq!(l.switch_at((420.0, 408.0)), Some(Switch::Tint));
         assert_eq!(l.switch_at((340.0, 408.0)), Some(Switch::Place));
-        assert_eq!((l.switch_at((100.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
+        assert_eq!((l.switch_at((200.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
     }
 }

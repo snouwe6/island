@@ -20,6 +20,8 @@ def tell(*words):
 
 class Agents(ServiceInterface):
     agent = None
+    # Whose it is. BlueZ asks nobody else.
+    owner = None
 
     def __init__(self):
         super().__init__("org.bluez.AgentManager1")
@@ -105,7 +107,6 @@ class Device(ServiceInterface):
     @method()
     async def Pair(self):
         tell("pair", self.called)
-        # The one who pairs is the only one on this bus with an agent.
         answer = await self.ask_agent("RequestConfirmation", "ou", [self.path, 4711])
         tell("answer", "yes" if answer else "no")
         if not answer:
@@ -114,18 +115,12 @@ class Device(ServiceInterface):
         self.emit_properties_changed({"Paired": True})
 
     async def ask_agent(self, member, signature, body):
-        names = (await self.bus.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
-                                             interface="org.freedesktop.DBus", member="ListNames"))).body[0]
-        for name in names:
-            if name.startswith(":") and name != self.bus.unique_name:
-                reply = await self.bus.call(Message(destination=name, path=Agents.agent, member=member,
-                                                    interface="org.bluez.Agent1", signature=signature, body=body))
-                if reply.error_name != "org.freedesktop.DBus.Error.UnknownMethod":
-                    # Hanging up is no answer.
-                    if reply.error_name not in (None, "org.bluez.Error.Rejected"):
-                        tell("odd answer", reply.error_name)
-                    return reply.error_name is None
-        return False
+        reply = await self.bus.call(Message(destination=Agents.owner, path="/island/agent", member=member,
+                                            interface="org.bluez.Agent1", signature=signature, body=body))
+        # Hanging up is no answer.
+        if reply.error_name not in (None, "org.bluez.Error.Rejected"):
+            tell("odd answer", reply.error_name)
+        return reply.error_name is None
 
     @method()
     async def Connect(self):
@@ -159,6 +154,12 @@ class Battery(ServiceInterface):
 async def main():
     bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
     bus.export("/org/bluez", Agents())
+
+    def notice(message):
+        if message.member == "RegisterAgent":
+            Agents.owner = message.sender
+
+    bus.add_message_handler(notice)
     bus.export(HCI, Adapter())
     devices = [Device(bus, 1, "Headset", paired=True), Device(bus, 2, "Old Mouse", paired=True, trouble="br-connection-page-timeout"),
                Device(bus, 3, "Speaker"), Device(bus, 4, "")]
@@ -173,10 +174,8 @@ async def main():
     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(lines), sys.stdin)
     while line := (await lines.readline()).decode().strip():
         if line == "stranger":
-            Agents.agent = Agents.agent or "/island/agent"
             said = await devices[1].ask_agent("RequestConfirmation", "ou", [devices[1].path, 1])
             tell("stranger", "yes" if said else "no")
-            Agents.agent = None
 
 
 asyncio.run(main())

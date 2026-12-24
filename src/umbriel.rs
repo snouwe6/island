@@ -4,10 +4,10 @@ use std::{
     env,
     io::{ErrorKind, Read, Write},
     os::{
-        fd::{AsRawFd, RawFd},
+        fd::{AsRawFd, FromRawFd, RawFd},
         unix::net::UnixStream,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -70,12 +70,36 @@ fn path() -> String {
         )
     })
 }
+/// Longer than this nothing waits for Umbriel: the island must not freeze with it.
+const PATIENCE: Duration = Duration::from_millis(200);
+
+/// A line to Umbriel. The ordinary `connect` has no limit: it waits for ever when Umbriel hangs and others
+/// already stand in line.
+fn dial() -> std::io::Result<UnixStream> {
+    use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
+    let address = UnixAddr::new(path().as_str())?;
+    let flags = SockFlag::SOCK_NONBLOCK | SockFlag::SOCK_CLOEXEC;
+    let fd = socket(AddressFamily::Unix, SockType::Stream, flags, None)?;
+    // SAFETY: just made, and nobody else has it.
+    let line = unsafe { UnixStream::from_raw_fd(fd) };
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match connect(fd, &address) {
+            Ok(()) => break,
+            Err(nix::Error::EAGAIN) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    line.set_nonblocking(false)?;
+    line.set_read_timeout(Some(PATIENCE))?;
+    line.set_write_timeout(Some(PATIENCE))?;
+    Ok(line)
+}
+
 /// One command. Never waits for the answer longer than a moment: the island must not freeze.
 pub fn tell(request: Value) -> Result<(), String> {
     let go = || -> std::io::Result<String> {
-        let mut s = UnixStream::connect(path())?;
-        s.set_read_timeout(Some(Duration::from_millis(200)))?;
-        s.set_write_timeout(Some(Duration::from_millis(200)))?;
+        let mut s = dial()?;
         s.write_all(format!("{request}\n").as_bytes())?;
         let mut b = [0; 1024];
         let n = s.read(&mut b)?;
@@ -161,7 +185,7 @@ impl Umbriel {
     pub fn connect(&mut self) -> bool {
         (self.known, self.rest) = (false, vec![]);
         self.stream = (|| {
-            let mut s = UnixStream::connect(path()).ok()?;
+            let mut s = dial().ok()?;
             s.write_all(b"{\"cmd\":\"subscribe\",\"events\":[\"outputs\",\"windows\"]}\n").ok()?;
             s.set_nonblocking(true).ok()?;
             Some(s)

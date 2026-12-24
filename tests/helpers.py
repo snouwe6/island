@@ -24,7 +24,12 @@ def island(*words):
 
 
 def state():
-    return json.loads(island("state"))
+    asked = subprocess.run([ISLAND, "msg", "state"], capture_output=True, text=True)
+    if not asked.stdout.startswith("{"):
+        # Say why, or nobody can find out afterwards.
+        alive = run("pgrep", "-af", f"^{ISLAND}$")
+        raise SystemExit(f"FAIL no answer: {asked.stdout}{asked.stderr} code {asked.returncode}, running: {alive or 'nothing'}")
+    return json.loads(asked.stdout)
 
 
 def start_island(**environment):
@@ -172,6 +177,19 @@ def memory(process):
     for line in open(f"/proc/{process.pid}/smaps_rollup"):
         if line.startswith("Pss:"):
             return round(int(line.split()[1]) / 1024, 1)
+
+
+def own_memory(process):
+    """MB that belong to it alone, for growth. Without the pieces of screen it draws on: those count for one
+    or for both, depending on whether the compositor has them open at that moment."""
+    total, counts = 0, True
+    for line in open(f"/proc/{process.pid}/smaps"):
+        words = line.split()
+        if not words[0].endswith(":"):
+            counts = "memfd:" not in line  # the next mapping begins
+        elif counts and words[0].startswith("Private_") and words[0] != "Private_Hugetlb:":
+            total += int(words[1])
+    return round(total / 1024, 1)
 
 
 def processor_time(process):

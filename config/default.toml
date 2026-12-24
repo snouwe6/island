@@ -18,6 +18,7 @@ top = 6                  # distance from the top of the screen
 width = 520              # size of the open island
 height = 436
 corner = 28              # how round its corners are
+pages = true             # the words Wi-Fi and Bluetooth at the bottom, which open their pages
 
 [apps]
 view = "last"            # "list", "icons", or "last": the one you used last

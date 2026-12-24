@@ -95,6 +95,43 @@ impl Canvas<'_> {
         };
         self.fill(path(), c, a);
     }
+    /// Three waves over a dot, `size` wide. As many as `bright` are seen well.
+    pub fn waves(&mut self, x: f64, middle: f64, size: f64, bright: usize, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let (x, foot) = (x + size / 2.0, middle + 5.0 * u);
+        self.dot(x, foot, 1.5 * u, c, a);
+        for n in 1..=3 {
+            // A quarter of a circle, straight up.
+            let r = (1.0 + 3.4 * n as f64) * u;
+            let side = r * std::f64::consts::FRAC_1_SQRT_2;
+            let mut b = PathBuilder::new();
+            b.move_to((x - side) as f32, (foot - side) as f32);
+            let top = foot - r * std::f64::consts::SQRT_2;
+            b.quad_to(x as f32, top as f32, (x + side) as f32, (foot - side) as f32);
+            self.line(b, 1.7 * u, c, if n <= bright { a } else { a * 0.28 });
+        }
+    }
+    /// Bluetooth's sign.
+    pub fn rune(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let x = x + size / 2.0;
+        let mut b = PathBuilder::new();
+        let points = [(-3.6, -3.4), (3.6, 3.4), (0.0, 6.8), (0.0, -6.8), (3.6, -3.4), (-3.6, 3.4)];
+        for (n, (dx, dy)) in points.into_iter().enumerate() {
+            let (px, py) = ((x + dx * u) as f32, (middle + dy * u) as f32);
+            if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+        self.line(b, 1.4 * u, c, a);
+    }
+    /// A plug on its cable.
+    pub fn plug(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.body(x + 3.5 * u, middle - 2.0 * u, 9.0 * u, 5.5 * u, 1.5 * u, c, a);
+        for dx in [5.4, 9.2] {
+            self.flat(x + dx * u, middle - 5.5 * u, 1.5 * u, 3.5 * u, c, a);
+        }
+        self.flat(x + 7.2 * u, middle + 3.5 * u, 1.6 * u, 4.0 * u, c, a);
+    }
     /// A note, for a song without a cover. `x`, `y` is the middle.
     pub fn note(&mut self, x: f64, y: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

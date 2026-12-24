@@ -11,6 +11,7 @@ use crate::battery::{Battery, Power};
 use crate::brightness::Brightness;
 use crate::calendar::Calendar;
 use crate::card;
+use crate::chime::Ringing;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
@@ -134,6 +135,9 @@ pub struct App {
     pub radios: Radios,
     pub session: Session,
     pub timers: Timers,
+    /// Timers end with a sound.
+    pub timers_ring: bool,
+    pub ringing: Option<Ringing>,
     /// What was last seen of a timer: how far it was, and whether it was held.
     pub timer_drawn: Option<(u64, bool)>,
     /// What other programs have to say. `notices.rs` has what it does.
@@ -226,6 +230,8 @@ impl App {
             music: Music::default(),
             radios: Radios::default(),
             timers: Timers::new(),
+            timers_ring: true,
+            ringing: None,
             timer_drawn: None,
             session: Session::new().expect("two ends of a line can be made"),
             notices: Notices::new(),
@@ -287,6 +293,7 @@ impl App {
             place => place,
         };
         self.dots = self.config.clock.style == config::Style::Dots;
+        self.timers_ring = self.config.timer.sound.rings().unwrap_or(!self.remembered.silent_timers);
         if self.page == Page::Calendar {
             self.fill_days(); // the week may begin on another day now
         }
@@ -1216,6 +1223,7 @@ impl App {
         next = next.min(self.screen_alarm(now));
         next = next.min(self.music_alarm(now));
         next = next.min(self.notice_alarm(now));
+        self.stop_ringing_when_seen();
         next = next.min(self.session_alarm(now));
         next = next.min(self.timer_alarm(now));
 

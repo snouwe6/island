@@ -46,6 +46,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `card.rs` | One notification: its texts cut, its places, and how it is drawn |
 | `notices.rs` | Notifications on the island: showing them, clicks and fingers, the list, Do not disturb |
 | `session.rs` | Lock, sleep, log out, restart, shut down: what is possible, asking twice, and seeing that the screen is locked |
+| `chime.rs` | The sound at a timer's end: made here or read from a WAV file, on a thread that lives as long as it rings |
 | `timer.rs` | Timers: reading what was typed, counting while the computer sleeps, the rows, the line, and saying the end |
 | `calendar.rs` | The month of days, and how far away a day is |
 | `watched.rs` | Who uses the microphone or a camera, or sees the screen, on a thread of its own. What must not count |

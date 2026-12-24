@@ -11,6 +11,7 @@ mod brightness;
 mod bus;
 mod calendar;
 mod card;
+mod chime;
 mod clock;
 mod config;
 mod control;

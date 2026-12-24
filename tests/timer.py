@@ -2,6 +2,8 @@
 
     tests/run python3 tests/timer.py target/release/island [FOLDER FOR PICTURES]
 """
+import wave
+
 from helpers import *
 
 PICTURES = sys.argv[2] if len(sys.argv) > 2 else None
@@ -43,7 +45,23 @@ def timers():
     return state()["timers"]
 
 
+def heard(seconds, meanwhile=None):
+    """What comes out of the speakers for so long: when each sound began. Nothing real is ever played."""
+    recorder = subprocess.Popen(["timeout", str(seconds), "parec", "--raw", "--device=speaker.monitor", "--rate=8000",
+                          "--channels=1", "--format=s16le", "--latency-msec=20"], stdout=subprocess.PIPE)
+    if meanwhile:
+        time.sleep(1.2)  # it is listening by then
+        meanwhile()
+    raw = recorder.communicate()[0]
+    piece = 8000 // 20
+    samples = struct.unpack(f"<{len(raw) // 2}h", raw[:len(raw) // 2 * 2])
+    loud = [max(map(abs, samples[n:n + piece])) > 300 for n in range(0, len(samples) - piece, piece)]
+    # Half a second of silence, and the next is another one.
+    return [n / 20 for n, yes in enumerate(loud) if yes and not any(loud[max(n - 10, 0):n])]
+
+
 start_bus()
+sound = start_sound()
 process = start_island()
 start_keyboard()
 island("place", "top")
@@ -123,5 +141,87 @@ island("close")
 island("timer", "10 min")
 time.sleep(1)
 check("the line can be left out", line() == 0, line())
+island("timer", "stop")
+
+
+# The end can be heard.
+def settle(words=""):
+    with open(settings, "w") as f:
+        f.write(words)
+    island("notifications", "clear")
+    time.sleep(2.2)
+
+
+def playing():
+    return "island" in run("pactl", "list", "sink-inputs")
+
+
+def press_the_switch():
+    island("notifications", "clear")
+    island("page", "settings")
+    until(lambda: state()["open"] > 0.99)
+    key("timer")
+    time.sleep(0.2)
+    picture("switch")
+    key("-k", "Return")
+
+
+settle()
+heard(1)  # these speakers need a moment to wake up, and what they play meanwhile comes too early
+island("timer", "1 s")
+rings = heard(8)
+check("it rings, again and again until it is seen", len(rings) == 3 and rings[0] < 2.2, rings)
+island("notifications", "clear")
+check("seen, it stops", until(lambda: not playing(), 2.5) and heard(3) == [], playing())
+island("timer", "1 s")
+check("nobody comes", until(playing) and until(lambda: not playing(), 20), playing())
+check("so it ends by itself, and the message stays", bool(state()["notifications"]["shown"]))
+check("nothing is left behind", "chime" not in run("ps", "-T", "-o", "comm=", "-p", str(process.pid)))
+
+settle("[timer]\nsound = false\n")
+island("timer", "1 s")
+check("or it is quiet", heard(3) == [] and bool(state()["notifications"]["shown"]))
+
+mine = os.environ["XDG_RUNTIME_DIR"] + "/mine.wav"
+with wave.open(mine, "wb") as f:
+    f.setnchannels(2), f.setsampwidth(2), f.setframerate(22050)
+    f.writeframes((struct.pack("<hh", 9000, 9000) * 40 + struct.pack("<hh", -9000, -9000) * 40) * 270)
+settle(f'[timer]\nsound = "{mine}"\n')
+island("timer", "1 s")
+own = heard(3.5)
+check("with a sound of your own", len(own) >= 1, own)
+settle('[timer]\nsound = "/nowhere.wav"\n')
+island("timer", "1 s")
+check("a missing one is replaced", len(heard(3)) >= 1)
+
+# One that ended long ago, while the computer slept: the message is enough.
+settle()
+island("timer", "10 min")
+process.terminate()
+process.wait()
+kept = os.environ["XDG_RUNTIME_DIR"] + "/island-timers.json"
+with open(kept) as f:
+    old = json.load(f)
+entries = old if isinstance(old, list) else next(v for v in old.values() if isinstance(v, list))
+entries[0]["ends"] = time.clock_gettime(time.CLOCK_BOOTTIME) - 600
+with open(kept, "w") as f:
+    json.dump(old, f)
+process = start_island()
+check("missed by long, it is said without a sound",
+      heard(3) == [] and bool(until(lambda: state()["notifications"]["shown"])), state()["notifications"])
+
+# The switch among the settings.
+island("timer", "tea 10 min")
+press_the_switch()
+check("among the settings are no timers", state()["found"] == ["Timer sound"], state()["found"])
+click(460 + 200, 6 + 47)
+time.sleep(0.3)
+check("a click on the time left leads to them from there", state()["found"][:2] == ["Pause tea", "Stop tea"], state()["found"])
+island("timer", "stop")
+island("close")
+island("timer", "1 s")
+check("off with one press", heard(3) == [])
+rings = heard(7, press_the_switch)
+check("on again, it lets you hear it once", len(rings) == 1, rings)
 process.terminate()
 finish()

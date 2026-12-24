@@ -101,7 +101,7 @@ The words are in Inter, or in the font you set under `[font]`. Letters it lacks,
 
 ## "last"
 
-`view`, `icon_tint` and `place` are `"last"` by default: the island opens the way you left it. It remembers that in `~/.local/state/island/last.toml`. Any other value always starts that way; Ctrl+I, Ctrl+T and Ctrl+P still work until the next start.
+`view`, `icon_tint`, `place` and the `sound` of timers are `"last"` by default: the island opens the way you left it. It remembers that in `~/.local/state/island/last.toml`. Any other value always starts that way; Ctrl+I, Ctrl+T and Ctrl+P still work until the next start.
 
 ## Where the clock stays
 
@@ -216,6 +216,8 @@ Type a time in the search field: `10 min`, `1h 20m`, `90s`, `5:30`, or with what
 - While it runs, a thin line under the clock gets shorter. `line = false` under `[timer]` leaves it out.
 - The open panel shows how much is left. Click it, or type `timer`, to pause or stop.
 - When it is over, a message says so and stays until you have seen it, also when messages are switched to quiet.
+- Two soft notes go with it, up to five times, until you put the message away or open the panel. If it ended more than two minutes ago, while the computer slept, there is only the message.
+- "Timer sound" on the tab Settings switches the notes off and on. For a sound of your own: `sound = "~/bell.wav"` under `[timer]`, a WAV file with 16 bits. If it cannot be read, the two notes play, and the terminal says why.
 - Several can run. You see the one that is over first.
 - The time the computer sleeps counts. If one ended meanwhile, you hear of it on waking; a timer does not wake the computer.
 - A restarted island goes on with them, a restarted computer does not.

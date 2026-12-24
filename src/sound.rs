@@ -14,6 +14,7 @@ use std::{env, fs, thread};
 
 use pulseaudio::protocol::{self, ChannelVolume, Command, SinkInfo, SubscriptionMask, Volume};
 
+use crate::chime::Wave;
 use crate::outputs::{Output, worth_showing};
 
 /// The server's name for the output in use, whichever that is.
@@ -306,6 +307,51 @@ impl Server {
         };
         let about = protocol::read_descriptor(&mut Cursor::new(&packet))?;
         Ok((about.channel == channel).then(|| packet.split_off(protocol::DESCRIPTOR_SIZE)))
+    }
+
+    /// Begin to play. Returns the number to `write` the sound with.
+    pub fn play(&mut self, wave: &Wave) -> Result<u32, Problem> {
+        let mut about = protocol::Props::new();
+        about.set(protocol::Prop::MediaName, c"Timer");
+        // As loud as the other sounds of the system, if somebody has set that.
+        about.set(protocol::Prop::MediaRole, c"event");
+        let wish = protocol::PlaybackStreamParams {
+            sample_spec: protocol::SampleSpec {
+                format: protocol::SampleFormat::S16Le,
+                channels: wave.channels,
+                sample_rate: wave.rate,
+            },
+            channel_map: match wave.channels {
+                1 => protocol::ChannelMap::mono(),
+                _ => protocol::ChannelMap::stereo(),
+            },
+            buffer_attr: protocol::stream::BufferAttr {
+                max_length: u32::MAX,
+                target_length: wave.samples.len() as u32,
+                // It plays as soon as there is something, also after a silence.
+                pre_buffering: 1,
+                minimum_request_length: u32::MAX,
+                ..Default::default()
+            },
+            props: about,
+            ..Default::default()
+        };
+        let packet = self.ask(&Command::CreatePlaybackStream(wish))?;
+        let (_, made) = protocol::read_reply_message::<protocol::CreatePlaybackStreamReply>(
+            &mut Cursor::new(packet),
+            self.version,
+        )?;
+        Ok(made.channel)
+    }
+
+    pub fn write(&mut self, stream: u32, samples: &[u8]) -> Result<(), Problem> {
+        // No server takes pieces of any size.
+        for piece in samples.chunks(1 << 16) {
+            let mut packet = vec![];
+            protocol::write_memblock(&mut packet, stream, piece, 0)?;
+            self.stream.write_all(&packet)?;
+        }
+        Ok(())
     }
 
     /// The output in use. None while there is none.

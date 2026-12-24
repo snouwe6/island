@@ -94,6 +94,7 @@ lock_before_sleep = true # and stay awake when nothing locks the screen
 
 [timer]                  # type "10 min" or "tea 4 min" to start one
 line = true              # a thin line under the resting clock, as long as the part that is left
+sound = "last"           # at the end: true, false, a WAV file like "~/bell.wav", or "last": as chosen in the panel
 
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",

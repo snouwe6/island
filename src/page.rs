@@ -83,6 +83,7 @@ pub enum Setting {
     Tint,
     Place,
     Figures,
+    TimerSound,
 }
 
 /// What Enter, a click or a tap on a row does.
@@ -308,7 +309,7 @@ fn as_programs(rows: &[Row]) -> Vec<Program> {
 }
 
 /// Each says how it is now.
-fn setting_rows(icons: bool, tinted: bool, place: &str, dots: bool) -> Vec<Row> {
+fn setting_rows(icons: bool, tinted: bool, place: &str, dots: bool, rings: bool) -> Vec<Row> {
     let row = |setting: Setting, name: &str, now: &str| Row {
         name: name.into(),
         detail: now.into(),
@@ -321,6 +322,7 @@ fn setting_rows(icons: bool, tinted: bool, place: &str, dots: bool) -> Vec<Row> 
         row(Setting::Tint, "Tint", if tinted { "On" } else { "Off" }),
         row(Setting::Place, "Clock", place),
         row(Setting::Figures, "Figures", if dots { "Dots" } else { "Clean" }),
+        row(Setting::TimerSound, "Timer sound", if rings { "On" } else { "Off" }),
     ]
 }
 
@@ -475,7 +477,9 @@ impl App {
                 volume.into_iter().chain(outputs).collect()
             }
             Page::Calendar => self.days(),
-            Page::Settings => setting_rows(self.grid, self.tinted, self.place.names().1, self.dots),
+            Page::Settings => {
+                setting_rows(self.grid, self.tinted, self.place.names().1, self.dots, self.timers_ring)
+            }
             Page::Messages => {
                 let list = self.notices.stage.list();
                 message_rows(list, self.notices.ours, self.quiet_in_words(), self.config.clock.hours)
@@ -553,6 +557,7 @@ impl App {
                     Setting::Tint => self.set_tint(!self.tinted),
                     Setting::Place => self.set_place(self.place.next()),
                     Setting::Figures => self.dots = !self.dots,
+                    Setting::TimerSound => self.set_timer_sound(!self.timers_ring),
                 }
                 self.refresh_page();
                 Ok(())

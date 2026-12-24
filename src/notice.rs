@@ -164,6 +164,11 @@ impl Stage {
         self.get(self.shown.as_ref()?.id)
     }
 
+    /// Has nobody seen the end of this one yet? It is on the island, or will come.
+    pub fn awaits(&self, id: u32) -> bool {
+        self.waiting.contains(&id) || self.shown.as_ref().is_some_and(|s| s.id == id)
+    }
+
     pub fn waiting(&self) -> usize {
         self.waiting.len()
     }

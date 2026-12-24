@@ -13,9 +13,13 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::apps;
+use crate::chime::{self, Ringing};
 use crate::clock;
 use crate::notice::Notice;
+use crate::page::Page;
 
+/// One that ended longer ago, while the computer slept, is only said: nobody waits for it any more.
+const MISSED: f64 = 120.0;
 const LONGEST: f64 = 24.0 * 3600.0;
 /// So many at once.
 const MOST: usize = 9;
@@ -295,9 +299,13 @@ impl Timers {
 }
 
 impl App {
-    /// The rows about timers for what is in the field. Everything else stays as it is.
+    /// The rows about timers for what is in the field. Everything else stays as it is. They stand among the
+    /// programs: a search in another page is for what that page has.
     pub fn offer_timers(&mut self) {
-        let rows = self.timers.rows(&self.picker.query);
+        let rows = match self.page {
+            Page::Programs => self.timers.rows(&self.picker.query),
+            _ => vec![],
+        };
         self.picker.apps.retain(|a| a.timer.is_none());
         self.picker.apps.extend(rows);
     }
@@ -341,6 +349,8 @@ impl App {
         if over.is_empty() {
             return;
         }
+        let now = boottime();
+        let ring: Vec<u32> = over.iter().filter(|t| now - t.ends < MISSED).map(|t| t.id).collect();
         for timer in over {
             let (title, body) = match timer.name.is_empty() {
                 true => (format!("{} are over", spoken(timer.length)), String::new()),
@@ -356,8 +366,35 @@ impl App {
                 ..Default::default()
             });
         }
+        if self.timers_ring && !ring.is_empty() {
+            self.ring(ring, chime::TIMES);
+        }
         self.renew_timers();
         self.draw();
+    }
+
+    fn ring(&mut self, mut ids: Vec<u32>, times: u32) {
+        ids.extend(self.ringing.take().into_iter().flat_map(|r| r.ids));
+        let started = Ringing::start(ids, self.config.timer.sound.file().as_deref(), times);
+        self.ringing = started.map_err(|e| eprintln!("island: the timer cannot ring: {e}")).ok();
+    }
+
+    /// The message has been put away or read, or the panel is open: somebody is there.
+    pub fn stop_ringing_when_seen(&mut self) {
+        let awaited = |r: &Ringing| r.ids.iter().any(|id| self.notices.stage.awaits(*id));
+        if self.ringing.as_ref().is_some_and(|r| !awaited(r)) {
+            self.ringing = None;
+        }
+    }
+
+    /// Switched on it is heard once, so you know what to listen for.
+    pub fn set_timer_sound(&mut self, on: bool) {
+        (self.timers_ring, self.remembered.silent_timers) = (on, !on);
+        self.remembered.save();
+        self.ringing = None;
+        if on {
+            self.ring(vec![], 1);
+        }
     }
 
     /// Draw when there is something new to see: every second on the open panel, else when the line is a

@@ -152,7 +152,10 @@ def draw_cover(path, light):
 
 def start_keyboard():
     """A hidden Umbriel has no keyboard, and without one nobody can have it. This one does nothing."""
-    return subprocess.Popen(["wtype", "-s", "55000", "-k", "Shift_L"])
+    # It waits, an hour at a time: wtype counts in microseconds, and 32 bits hold little more.
+    keyboard = subprocess.Popen(["wtype", *["-s", "3600000"] * 12, "-k", "Shift_L"])
+    atexit.register(keyboard.kill)
+    return keyboard
 
 
 def check(name, good, more=""):

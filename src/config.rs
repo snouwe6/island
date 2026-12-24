@@ -267,11 +267,39 @@ pub struct Session {
 #[serde(default, deny_unknown_fields)]
 pub struct Timer {
     pub line: bool,
+    pub sound: TimerSound,
+}
+
+/// `true`, `false`, "last", or a WAV file.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum TimerSound {
+    Rings(bool),
+    Named(String),
+}
+
+impl TimerSound {
+    /// Whether it rings. None: as it was last chosen in the panel.
+    pub fn rings(&self) -> Option<bool> {
+        match self {
+            TimerSound::Rings(yes) => Some(*yes),
+            TimerSound::Named(name) => (name != "last").then_some(true),
+        }
+    }
+
+    /// The sound of your own. "~/" is your home.
+    pub fn file(&self) -> Option<PathBuf> {
+        let TimerSound::Named(name) = self else { return None };
+        match name.strip_prefix("~/") {
+            Some(rest) => Some(PathBuf::from(env::var("HOME").unwrap_or_default()).join(rest)),
+            None => (name != "last").then(|| name.into()),
+        }
+    }
 }
 
 impl Default for Timer {
     fn default() -> Self {
-        Timer { line: true }
+        Timer { line: true, sound: TimerSound::Named("last".into()) }
     }
 }
 
@@ -538,6 +566,8 @@ pub struct Remembered {
     pub place: Place,
     /// Do not disturb, until it is switched off.
     pub quiet: bool,
+    /// Timers end without a sound.
+    pub silent_timers: bool,
 }
 
 impl Remembered {
@@ -548,8 +578,11 @@ impl Remembered {
         fs::read_to_string(Self::file()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
     fn text(self) -> String {
-        let Remembered { icons, tint, place, quiet } = self;
-        format!("icons = {icons}\ntint = {tint}\nplace = \"{}\"\nquiet = {quiet}\n", place.names().0)
+        let Remembered { icons, tint, place, quiet, silent_timers } = self;
+        let place = place.names().0;
+        format!(
+            "icons = {icons}\ntint = {tint}\nplace = \"{place}\"\nquiet = {quiet}\nsilent_timers = {silent_timers}\n"
+        )
     }
     pub fn save(self) {
         let file = Self::file();
@@ -593,7 +626,7 @@ mod tests {
     #[test]
     fn choices_are_remembered() {
         for place in [Place::Follow, Place::Visit, Place::Top] {
-            let chosen = Remembered { icons: true, tint: false, place, quiet: true };
+            let chosen = Remembered { icons: true, tint: false, place, quiet: true, silent_timers: true };
             assert_eq!(toml::from_str(&chosen.text()), Ok(chosen));
             assert_eq!(Place::named(place.names().0), Some(place));
         }

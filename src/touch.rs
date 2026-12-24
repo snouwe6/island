@@ -258,7 +258,7 @@ impl App {
             On::Closed
         } else if self.tab_at(at).is_some() {
             On::Tabs
-        } else if self.layout.is_player(at) {
+        } else if self.is_on_player(at) {
             On::Player
         } else if let Some(id) = self.pointed_message() {
             On::Message(id)

@@ -149,13 +149,14 @@ The closed island stays only a clock. The battery shows beside the time for a mo
 
 ## Music
 
-While something plays, a small cover and four moving bars stand beside the time. The tab Sound has the player: song, artist, a bar to jump with, and the buttons.
+While something plays, a small cover and four moving bars stand beside the time. The tab Sound has the player: song, artist, a bar to jump with, and the buttons. On every other tab a small one stands beside the clock: the cover, the song and a button to pause. Nothing moves for it.
 
 | To | Do |
 |---|---|
 | hear another song | two fingers sideways over the island: to the left for the next one. One movement is one song, however long |
 | pause, or jump | the button and the bar on the panel |
-| go to the program that plays | click the cover or the song's name, or Ctrl+O. Its window comes forward, also from another workspace |
+| get from the small player to the big one | click its cover or the song |
+| go to the program that plays | click the cover or the song's name on the tab Sound, or Ctrl+O anywhere. Its window comes forward, also from another workspace |
 | bind a key | `island msg music toggle`, `open`, `next`, `previous`, `play`, `pause`, `jump 60`, or `jump +10` and `jump -10` |
 | hear what plays, in a script | `island msg music` |
 
@@ -164,7 +165,8 @@ While something plays, a small cover and four moving bars stand beside the time.
 - After a pause the cover stays `paused_seconds` longer. The player on the tab Sound keeps the song.
 - The bars listen to what the output plays, and only while you can see them. Nothing is kept or sent. `bars = false` stops the listening; they then stand still.
 - Covers on the internet are fetched with `curl`, over https only. `download_covers = false` leaves them out.
-- `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the tab Sound.
+- `ignore = ["firefox"]` leaves a player out. `closed = false` keeps the clock free of music, `panel = false` the open panel, and `everywhere = false` every tab but Sound.
+- While a timer runs, its time takes the place of the artist, and a click on the words leads to the timer.
 
 ## Notifications
 

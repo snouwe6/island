@@ -306,19 +306,21 @@ fn music(c: &mut Canvas, v: &View, s: Shape, k: f64) {
         let area = bars_box(s.x + s.width, s.y + bar / 2.0);
         bars(c, v.theme, area, song.levels, beside);
     }
-    let on_panel = v.layout.player.map(|p| p.cover());
+    let on_panel = v.layout.cover(v.motion.player.value, v.timer.is_some());
+    // A message takes the small player's place for a moment.
+    let covered = if v.layout.small { v.motion.message.value.clamp(0.0, 1.0) * k } else { 0.0 };
     // Without a place to go to, it fades; without one to come from, it appears on the panel.
     let alpha = match on_panel {
         Some(_) => mix(closed, 1.0, ((k - 0.3) / 0.5).clamp(0.0, 1.0)),
         None => beside,
-    };
+    } * (1.0 - covered);
     if alpha <= 0.0 {
         return;
     }
-    let side = mix(COVER[0], COVER[1], if on_panel.is_some() { k } else { 0.0 });
+    let side = on_panel.map_or(COVER[0], |(_, side)| mix(COVER[0], side, k));
     let from = (s.x + (MUSIC - COVER[0]) / 2.0 + 4.0, s.y + (bar - COVER[0]) / 2.0);
     let (x, y) = match on_panel {
-        Some((x, y)) => (mix(from.0, s.x + x, k), mix(from.1, s.y + y, k)),
+        Some(((x, y), _)) => (mix(from.0, s.x + x, k), mix(from.1, s.y + y, k)),
         None => from,
     };
     let grown = v.motion.cover.value.clamp(0.0, 1.2);
@@ -517,6 +519,7 @@ impl Panel<'_, '_> {
     fn draw(&mut self) {
         self.header();
         self.timer();
+        self.small_player();
         self.highlight();
         if self.v.page == Page::Calendar {
             self.month();
@@ -591,7 +594,10 @@ impl Panel<'_, '_> {
     /// How much is left of the timer that is over first, and what it is for.
     fn timer(&mut self) {
         let Some((_, left, held, name)) = self.v.timer else { return };
-        let (from, to, middle) = self.v.layout.timer();
+        if self.v.music.is_some() && self.v.layout.small_player(true).is_some() {
+            return; // the song leaves a line for it
+        }
+        let (from, to, middle) = self.v.layout.header_middle();
         let alpha = self.alpha;
         self.alpha *= 1.0 - self.v.motion.message.value.clamp(0.0, 1.0); // a message has the same place
         let (figures, theme) = (timer::figures(left), self.v.theme);
@@ -930,6 +936,56 @@ impl Panel<'_, '_> {
         symbol(self.c, self.words, self.v, (icon, name), place, tinted, self.alpha, self.clip);
     }
 
+    /// Beside the clock on every other page: the song, by whom, and a button. Its cover comes from `music`.
+    fn small_player(&mut self) {
+        let (Some(place), Some(song)) = (self.v.layout.small_player(self.v.timer.is_some()), &self.v.music)
+        else {
+            return;
+        };
+        let (theme, alpha, player) = (self.v.theme, self.alpha, song.player);
+        self.alpha *= 1.0 - self.v.motion.message.value.clamp(0.0, 1.0); // a message has the same place
+        // The words come when the cover is nearly there.
+        self.alpha *= (1.0 - 2.5 * self.v.motion.player.value).clamp(0.0, 1.0);
+        if let Some((from, to)) = place.words {
+            // A timer needs a line more than the artist does.
+            let (lower, colour) = match self.v.timer {
+                Some((_, left, held, name)) => {
+                    let name = if name.is_empty() { "timer" } else { name };
+                    (format!("{} {name}", timer::figures(left)), if held { theme.dim } else { theme.accent })
+                }
+                None => (player.artist.clone(), theme.dim),
+            };
+            let title = self.words.shorten(&player.title, 13.0, to - from, self.c.scale);
+            let ink = if song.pointed { theme.accent } else { theme.ink };
+            if lower.is_empty() {
+                self.text(&title, from, place.middle - 8.5, 13.0, ink);
+            } else {
+                let lower = self.words.shorten(&lower, 12.0, to - from, self.c.scale);
+                self.text(&title, from, place.middle - 17.0, 13.0, ink);
+                self.text(&lower, from, place.middle + 1.0, 12.0, colour);
+            }
+        }
+        if self.fits(place.button + 10.0, 0.0) {
+            self.toggle((place.button, place.middle), 0.9);
+        }
+        self.alpha = alpha;
+    }
+
+    /// The button that pauses and plays, around its middle. It gives way when it is pressed.
+    fn toggle(&mut self, (x, y): (f64, f64), size: f64) {
+        let Some(song) = &self.v.music else { return };
+        let given = if song.pressed == Some(Touch::Toggle) { self.v.motion.press.value } else { 0.0 };
+        let (x, y, size) = (self.x + x, self.y + y, size * (1.0 + given).clamp(0.6, 1.3));
+        let (ink, alpha) = (self.v.theme.ink, self.alpha);
+        if !song.player.playing {
+            return self.c.corners(x, y, size, &[(-5.0, -8.5), (9.0, 0.0), (-5.0, 8.5)], ink, alpha);
+        }
+        for side in [-6.0, 1.5] {
+            let (w, h) = (4.5 * size, 16.0 * size);
+            self.c.body(x + side * size, y - h / 2.0, w, h, 1.4, ink, alpha);
+        }
+    }
+
     /// The song, how far it is, and three buttons. Its cover comes from the clock, see `music`.
     fn player(&mut self) {
         let Some(place) = self.v.layout.player else { return };
@@ -997,15 +1053,7 @@ impl Panel<'_, '_> {
                 continue;
             }
             match touch {
-                Touch::Toggle if player.playing => {
-                    for side in [-6.0, 1.5] {
-                        let (w, h) = (4.5 * size, 16.0 * size);
-                        self.c.body(x + side * size, y - h / 2.0, w, h, 1.4, ink, alpha);
-                    }
-                }
-                Touch::Toggle => {
-                    self.c.corners(x, y, size, &[(-5.0, -8.5), (9.0, 0.0), (-5.0, 8.5)], ink, alpha);
-                }
+                Touch::Toggle => self.toggle((x - self.x, y - self.y), 1.0),
                 _ => {
                     let way = if touch == Touch::Next { size } else { -size };
                     let mirrored = |all: [(f64, f64); 3]| all.map(|(dx, dy)| (dx * way, dy * size));

@@ -8,7 +8,6 @@ import math
 import pathlib
 import struct
 import wave
-import zlib
 
 from helpers import *
 
@@ -31,16 +30,6 @@ def music():
 def settings(text):
     SETTINGS.write_text(text)
     time.sleep(0.4)
-
-
-def draw_cover(path, light):
-    """A small PNG with two colours."""
-    rows = b"".join(b"\0" + bytes(c for x in range(96) for c in
-                    ((240, light, 60) if (x - 60) ** 2 + (y - 40) ** 2 < 900 else (40, 30, light)))
-                    for y in range(96))
-    piece = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", 96, 96, 8, 2, 0, 0, 0))
-                     + piece(b"IDAT", zlib.compress(rows)) + piece(b"IEND", b""))
 
 
 def write_song(path, seconds=40):

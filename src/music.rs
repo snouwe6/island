@@ -8,7 +8,7 @@ use std::time::Instant;
 use crate::app::App;
 use crate::bars::{Bars, Levels};
 use crate::cover::Covers;
-use crate::layout::{COVER, Touch};
+use crate::layout::{COVER, Small, Touch};
 use crate::page::Page;
 use crate::players::{Player, Players, Wish};
 use crate::view::in_pixels;
@@ -254,8 +254,36 @@ impl App {
     /// under the pointer.
     pub fn arrange_player(&mut self) {
         self.music.starts.take(); // something may have been installed
-        self.layout.show_player(self.config.music.panel && self.page == Page::Sound);
+        let settings = &self.config.music;
+        self.layout.show_player(settings.panel && self.page == Page::Sound);
+        self.layout.small = settings.panel && settings.everywhere && self.layout.player.is_none();
+        let (big, now) = (if self.layout.player.is_some() { 1.0 } else { 0.0 }, self.now());
+        // Seen by someone, the cover goes from one to the other, without a swing. Else it is there already.
+        match settings.everywhere && self.is_open() && self.motion.open.value > 0.5 {
+            true => self.motion.player.go(big, self.feels.close, now),
+            false => self.motion.player.hold(big),
+        }
         self.ask_player();
+    }
+
+    /// The small player, while there is a song for it and nothing else in its place.
+    pub fn small_player(&self) -> Option<Small> {
+        let free = self.is_open() && self.messages.shown().is_none() && self.music.player.is_some();
+        self.layout.small_player(self.timers.seen().is_some()).filter(|_| free)
+    }
+
+    /// For the function `state`: where the song is shown.
+    pub fn shown_player(&self) -> Option<&'static str> {
+        match self.is_open() {
+            true if self.layout.player.is_some() => Some("big"),
+            true => self.layout.small_player(self.timers.seen().is_some()).map(|_| "small"),
+            false => (self.motion.music.target > 0.5).then_some("clock"),
+        }
+    }
+
+    /// The pointer is on one of the two players.
+    pub fn is_on_player(&self, at: (f64, f64)) -> bool {
+        self.layout.is_player(at) || self.small_player().is_some_and(|small| small.touch(at).is_some())
     }
 
     /// Where the song really is.
@@ -327,15 +355,22 @@ impl App {
 
     /// What the pointer would touch of the player.
     pub fn player_at(&self, at: (f64, f64)) -> Option<Touch> {
-        let touch = self.layout.touch(at).filter(|_| self.is_open())?;
+        let small = self.small_player().and_then(|small| small.touch(at));
+        let touch = small.or_else(|| self.layout.touch(at)).filter(|_| self.is_open())?;
         let can = self.music.player.as_ref().is_some_and(|p| match touch {
             Touch::Previous => p.can_previous,
             Touch::Toggle => true,
             Touch::Next => p.can_next,
             Touch::Song(_) => p.can_seek && p.length.is_some(),
             Touch::Program => self.way_to_player().is_some(),
+            Touch::Player => self.leads_to_sound() || self.way_to_player().is_some(),
         });
         can.then_some(touch)
+    }
+
+    /// From the small player to the big one. Without that tab, or on it already, to the program.
+    fn leads_to_sound(&self) -> bool {
+        self.page != Page::Sound && self.tabs().contains(&Page::Sound)
     }
 
     /// The pointer pressed the player. True when that was for it.
@@ -345,7 +380,11 @@ impl App {
             Touch::Previous => self.skip(-1),
             Touch::Toggle => self.wish(Wish::Toggle),
             Touch::Next => self.skip(1),
-            Touch::Program => {
+            Touch::Player if self.leads_to_sound() => {
+                self.turn_to(Page::Sound);
+                return true;
+            }
+            Touch::Program | Touch::Player => {
                 if let Err(e) = self.go_to_player() {
                     eprintln!("island: the player stays where it is: {e}");
                 }
@@ -404,7 +443,8 @@ impl App {
 
     /// The pointer is on this place of the panel: the song's name says where a click would lead.
     pub fn point_at_player(&mut self, at: (f64, f64)) {
-        let pointed = self.player_at(at) == Some(Touch::Program);
+        let leads = matches!(self.player_at(at), Some(Touch::Program | Touch::Player));
+        let pointed = leads && !self.is_timer(at); // its time is in the same place
         if std::mem::replace(&mut self.music.pointed, pointed) != pointed {
             self.draw();
         }
@@ -441,7 +481,7 @@ impl App {
         {
             return self.swipe_month(by);
         }
-        let on_player = !self.is_open() || self.layout.is_player(self.pointer());
+        let on_player = !self.is_open() || self.is_on_player(self.pointer());
         if !self.config.music.swipe || self.music.player.is_none() || !on_player {
             return;
         }

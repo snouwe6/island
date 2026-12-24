@@ -37,7 +37,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `outputs.rs` | Where the sound can come out: which outputs are worth showing, their names, choosing one |
 | `brightness.rs` | Reads and sets the backlight |
 | `battery.rs` | Hears the charger and reads the battery, on a thread of its own, and decides what is news |
-| `music.rs` | Music beside the clock and on the panel: showing it, and what clicks and swipes do |
+| `music.rs` | Music beside the clock, small on every tab, and large on the tab Sound: showing it, and what clicks and swipes do |
 | `players.rs` | Hears the players and tells them what to do, on a thread of its own. Which one is shown, and which reports to believe |
 | `cover.rs` | Fetches the cover and makes it small, on a thread |
 | `bars.rs` | Listens to the output and turns the sound into four numbers, only while they can be seen |

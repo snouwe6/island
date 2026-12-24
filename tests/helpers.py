@@ -5,9 +5,11 @@ The tests run in the hidden Umbriel that `tests/run` starts, never on the real s
 import atexit
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 ISLAND = os.path.abspath(sys.argv[1])
 
@@ -125,6 +127,16 @@ class StandIn:
     def quit(self):
         self.process.stdin.close()
         self.process.wait(3)
+
+
+def draw_cover(path, light):
+    """A small PNG with two colours."""
+    rows = b"".join(b"\0" + bytes(c for x in range(96) for c in
+                    ((240, light, 60) if (x - 60) ** 2 + (y - 40) ** 2 < 900 else (40, 30, light)))
+                    for y in range(96))
+    piece = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", 96, 96, 8, 2, 0, 0, 0))
+                     + piece(b"IDAT", zlib.compress(rows)) + piece(b"IEND", b""))
 
 
 def start_keyboard():

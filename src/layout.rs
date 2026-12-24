@@ -8,7 +8,8 @@
 //!   Apps   Sound   Wi-Fi   Bluetooth         tabs: one thing per page
 //! ```
 //!
-//! On the page Sound the player is above the places.
+//! On the page Sound the player is above the places. On all others a small one is in the header, between
+//! the time and the date.
 
 use crate::config::{Config, Shown};
 
@@ -71,6 +72,11 @@ const BUTTON: f64 = 38.0;
 /// Room for the minutes at both ends of the song's bar.
 const MINUTES: f64 = 42.0;
 
+/// The small player: its cover, its button, and the shortest words worth showing.
+pub const SMALL_COVER: f64 = 32.0;
+const SMALL_BUTTON: f64 = 36.0;
+const SMALL_WORDS: f64 = 48.0;
+
 /// Where the player is on the panel, in points from the panel's top left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
@@ -93,6 +99,36 @@ pub enum Touch {
     Song(f64),
     /// The cover and the song's name: to the program that plays it.
     Program,
+    /// The same on the small player: to the big one.
+    Player,
+}
+
+/// Where the small player is, between the time and the date.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Small {
+    /// Left edge and top.
+    pub cover: (f64, f64),
+    pub middle: f64,
+    /// The words begin and end here. None: no room.
+    pub words: Option<(f64, f64)>,
+    /// Middle of the button.
+    pub button: f64,
+}
+
+impl Small {
+    pub fn touch(self, (x, y): (f64, f64)) -> Option<Touch> {
+        let on_button = (x - self.button).abs() <= SMALL_BUTTON / 2.0;
+        let on_rest = (self.cover.0 - 4.0..self.button).contains(&x);
+        match (y - self.middle).abs() <= 20.0 {
+            true if on_button => Some(Touch::Toggle),
+            true if on_rest => Some(Touch::Player),
+            _ => None,
+        }
+    }
+
+    pub fn is_words(self, (x, y): (f64, f64)) -> bool {
+        self.words.is_some_and(|(from, to)| (from - 4.0..to).contains(&x)) && (y - self.middle).abs() <= 20.0
+    }
 }
 
 impl Player {
@@ -174,6 +210,8 @@ pub struct Layout {
     pub style: Shown,
     /// Only on the page Sound, where it always has its place: music that begins moves nothing.
     pub player: Option<Player>,
+    /// The small one is wanted, on the pages without the big one.
+    pub small: bool,
     /// How far the time and what is beside it have gone up on the panel.
     pub lift: f64,
     list: Places,
@@ -201,6 +239,7 @@ impl Layout {
             corner: config.panel.corner,
             sheet: (width + ROOM.0, height + ROOM.1),
             player: None,
+            small: false,
             lift: 0.0,
             message: match config.messages.style {
                 Shown::Stretch => (STRETCHED.max(clock.0), clock.1),
@@ -220,18 +259,50 @@ impl Layout {
     /// panel has only room for the list.
     pub fn show_player(&mut self, yes: bool) {
         let room = self.panel.1 - PLACES_TOP - FOOTER - PLAYER;
-        let yes = yes && room >= self.list.height;
-        self.player = yes.then(|| {
-            let left = GAP + 2.0 * COVER_GAP + COVER[1];
-            let right = self.panel.0 - GAP - 8.0 - 3.0 * BUTTON;
-            let song = (left + MINUTES, right - MINUTES);
-            Player {
-                top: PLACES_TOP,
-                text: (left, right - 6.0),
-                song: (song.1 - song.0 >= SHORTEST).then_some((song.0, song.1 - 6.0)),
-                first: right + BUTTON / 2.0,
-            }
-        });
+        self.player = (yes && room >= self.list.height).then(|| self.big_player());
+    }
+
+    /// Where the big player goes, whether it shows or not.
+    pub fn big_player(&self) -> Player {
+        let left = GAP + 2.0 * COVER_GAP + COVER[1];
+        let right = self.panel.0 - GAP - 8.0 - 3.0 * BUTTON;
+        let song = (left + MINUTES, right - MINUTES);
+        Player {
+            top: PLACES_TOP,
+            text: (left, right - 6.0),
+            song: (song.1 - song.0 >= SHORTEST).then_some((song.0, song.1 - 6.0)),
+            first: right + BUTTON / 2.0,
+        }
+    }
+
+    /// Left edge, top and side of the cover: at the small player, 0, at the big one, 1, or on its way.
+    pub fn cover(&self, big: f64, timer: bool) -> Option<((f64, f64), f64)> {
+        if self.player.is_none() && self.small_player(timer).is_none() {
+            return None;
+        }
+        let to = (self.big_player().cover(), COVER[1]);
+        let from = self.small_place().map_or(to, |small| (small.cover, SMALL_COVER));
+        let on = |from: f64, to: f64| from + (to - from) * big.clamp(0.0, 1.0);
+        Some(((on(from.0.0, to.0.0), on(from.0.1, to.0.1)), on(from.1, to.1)))
+    }
+
+    /// The small player, if it is wanted. A timer needs the words' place: without words, the timer goes first.
+    pub fn small_player(&self, timer: bool) -> Option<Small> {
+        self.small_place().filter(|small| self.small && (small.words.is_some() || !timer))
+    }
+
+    /// Where the small one goes, whether it shows or not. None: a narrow panel has no room. What matters
+    /// least goes first: the words.
+    pub fn small_place(&self) -> Option<Small> {
+        let (from, to, middle) = self.header_middle();
+        let words = (from + SMALL_COVER + 9.0, to - SMALL_BUTTON - 2.0);
+        let fits = to - from >= SMALL_COVER + SMALL_BUTTON;
+        fits.then(|| Small {
+            cover: (from, middle - SMALL_COVER / 2.0),
+            middle,
+            words: (words.1 - words.0 >= SMALL_WORDS).then_some(words),
+            button: to - SMALL_BUTTON / 2.0,
+        })
     }
 
     pub fn is_player(&self, (x, y): (f64, f64)) -> bool {
@@ -284,7 +355,7 @@ impl Layout {
     /// Where a message's bar goes on an island this wide. None when a narrow panel has no room.
     pub fn bar(&self, width: f64, open: bool) -> Option<Bar> {
         let (left, right, middle) = match (open, self.style) {
-            (true, _) => (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0 - self.lift),
+            (true, _) => self.header_middle(),
             (false, Shown::Stretch) => (GAP, width - GAP, self.clock.1 / 2.0),
             (false, Shown::Card) => (GAP, width - GAP, self.clock.1 + CARD.1 / 2.0 - 4.0),
         };
@@ -341,13 +412,15 @@ impl Layout {
         self.clock.0 - self.clock.1
     }
 
-    /// Where the time left begins and ends on the panel, and its middle.
-    pub fn timer(&self) -> (f64, f64, f64) {
+    /// Between the time and the date: where it begins and ends, and its middle. For a message, the small
+    /// player, or the time left of a timer.
+    pub fn header_middle(&self) -> (f64, f64, f64) {
         (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0 - self.lift)
     }
 
+    /// The time left is here, when no song is beside it.
     pub fn is_timer(&self, (x, y): (f64, f64)) -> bool {
-        let (left, right, middle) = self.timer();
+        let (left, right, middle) = self.header_middle();
         (left - 8.0..right).contains(&x) && (y - middle).abs() < 16.0
     }
 
@@ -541,6 +614,59 @@ mod tests {
             assert!(places.corner(0.0, places.rows as f64).1 <= tabs, "{height}");
             assert_eq!(l.player.is_some(), height >= 328, "{height}");
         }
+    }
+
+    #[test]
+    fn the_small_player_fits_between_the_time_and_the_date() {
+        let mut l = Layout::new(&Config::default());
+        assert_eq!(l.small_player(false), None, "not asked for");
+        l.small = true;
+        for lift in [0.0, 1.0] {
+            l.make_room_for(lift);
+            let p = l.small_player(false).unwrap();
+            let words = p.words.unwrap();
+            let end = l.panel.0 - EDGE - BESIDE_DATE;
+            assert!(p.cover.0 >= BESIDE_TIME && p.button + SMALL_BUTTON / 2.0 <= end);
+            assert!(p.cover.0 + SMALL_COVER < words.0 && words.1 <= p.button - SMALL_BUTTON / 2.0);
+            assert!(p.cover.1 >= 12.0 && p.cover.1 + SMALL_COVER < FIELD.0, "above the field");
+            assert_eq!(p.touch((p.button, p.middle)), Some(Touch::Toggle));
+            assert_eq!(p.touch((words.0 + 5.0, p.middle + 15.0)), Some(Touch::Player));
+            assert_eq!(p.touch((p.cover.0 + 1.0, p.middle)), Some(Touch::Player));
+            assert_eq!(p.touch((p.button, p.middle + 21.0)), None);
+            assert_eq!(p.touch((end + 1.0, p.middle)), None, "that is the date");
+        }
+    }
+
+    #[test]
+    fn the_cover_goes_from_one_player_to_the_other() {
+        let mut l = Layout::new(&Config::default());
+        assert_eq!(l.cover(0.0, false), None, "no player, no place");
+        l.small = true;
+        let small = l.cover(0.0, false).unwrap();
+        assert_eq!(small, (l.small_place().unwrap().cover, SMALL_COVER));
+        let going_down = |l: &Layout| [0.0, 0.5, 1.0].map(|big| l.cover(big, false).unwrap());
+        let up = going_down(&l);
+        (l.small, _) = (false, l.show_player(true));
+        assert_eq!(going_down(&l), up, "the same way there and back");
+        assert_eq!(up[2], (l.player.unwrap().cover(), COVER[1]));
+        let ((x, y), side) = up[1];
+        assert!(x < small.0.0 && y > small.0.1 && side > SMALL_COVER && side < COVER[1]);
+        // A spring that swings too far must not push it over the words.
+        assert_eq!((l.cover(-0.1, false), l.cover(1.1, false)), (Some(up[0]), Some(up[2])));
+    }
+
+    #[test]
+    fn a_narrow_panel_leaves_out_the_words_first() {
+        let on = |width: f64| {
+            let mut config = Config::default();
+            config.panel.width = width;
+            let mut l = Layout::new(&config);
+            l.small = true;
+            l.small_player(false)
+        };
+        assert!(on(520.0).unwrap().words.is_some());
+        assert!(on(420.0).unwrap().words.is_none());
+        assert_eq!(on(380.0), None);
     }
 
     #[test]

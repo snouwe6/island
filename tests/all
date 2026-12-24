@@ -11,7 +11,7 @@ python3 tests/start.py || exit 1
 # Each test has its own hidden screen, so they can run side by side.
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-tests=(use touch icons place again levels outputs battery header letters scripts notices list music watched session timer marks goto seat finger network bluetooth pages tabs month)
+tests=(use touch icons place again levels outputs battery header letters scripts notices list music watched session timer marks goto seat finger network bluetooth pages tabs month playing)
 # Not all at once: some measure whether the motion is smooth, and that needs a free moment.
 most=$(($(nproc) * 2))
 for name in "${tests[@]}"; do

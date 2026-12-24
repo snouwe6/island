@@ -659,14 +659,18 @@ impl App {
         self.is_open()
             && self.messages.shown().is_none()
             && self.timers.seen().is_some()
-            && self.layout.is_timer(at)
+            && match self.small_player() {
+                Some(small) => small.is_words(at),
+                None => self.layout.is_timer(at),
+            }
     }
 
     pub fn click(&mut self) {
         if self.press_level() || self.press_card() {
             return;
         }
-        if self.press_volume() || self.press_player(self.pointer()) {
+        let on_timer = self.is_timer(self.pointer());
+        if self.press_volume() || (!on_timer && self.press_player(self.pointer())) {
             return self.draw();
         }
         if !self.is_open() {

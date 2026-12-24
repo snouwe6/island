@@ -201,6 +201,7 @@ impl App {
                 "artist": p.artist,
                 "position": p.position(std::time::Instant::now()),
                 "length": p.length,
+                "shown": self.shown_player(),
                 "window": match self.way_to_player() { Some(Way::Window(id)) => Some(id), _ => None },
             })),
             "cover": self.music.covers.as_ref().is_some_and(|c| c.now.is_some()),

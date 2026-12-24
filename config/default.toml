@@ -68,6 +68,7 @@ scroll = true            # two fingers, or the wheel, over the clock change the 
 closed = true            # a small cover and moving bars beside the time while music plays
 bars = true              # they move with the sound, which is listened to but never kept; false: they stand still
 panel = true             # the player on the open panel
+everywhere = true        # a small one beside its clock, on every tab without the big one
 paused_seconds = 5       # how long the cover stays beside the time after a pause
 download_covers = true   # fetch covers from the internet (needs curl); false: only covers on this computer
 swipe = true             # two fingers sideways over the island: the next song, or the one before

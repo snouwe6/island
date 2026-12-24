@@ -32,6 +32,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `timer.py` | timers: typing one, the line under the clock, the seconds on the panel, the message at the end, pausing, and a restarted island |
 | `month.py` | the calendar: its doors, keys, pointer and fingers, over the ends of months and years. Python's own dates say what is right |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
+| `playing.py` | what plays, on every tab: the small player beside the clock, its button, where it leads, a finger, a timer and the volume in the same place, settings |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |
 | `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves; the volume on its own row |
 | `again.py` | typing still works after the island restarts |

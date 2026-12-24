@@ -11,7 +11,7 @@ python3 tests/start.py || exit 1
 # Each test has its own hidden screen, so they can run side by side.
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-tests=(use touch icons place again levels battery header letters music goto seat finger network bluetooth pages)
+tests=(use touch icons place again levels battery header letters notices music goto seat finger network bluetooth pages)
 running=()
 for name in "${tests[@]}"; do
   tests/run python3 -u "tests/$name.py" target/release/island >"$logs/$name" 2>&1 &

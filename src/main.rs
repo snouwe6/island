@@ -9,6 +9,7 @@ mod battery;
 mod bluetooth;
 mod brightness;
 mod bus;
+mod card;
 mod clock;
 mod config;
 mod control;
@@ -172,7 +173,8 @@ fn start(globals: &GlobalList, qh: &QueueHandle<App>) -> App {
     for screen in screens.iter().filter(|g| g.interface == "wl_output" && g.version >= 4) {
         app.outputs.push((globals.registry().bind(screen.name, 4, qh, ()), String::new()));
     }
-    let _ = globals.bind::<wayland_client::protocol::wl_seat::WlSeat, _, _>(qh, 1..=5, ());
+    app.notices.seat = globals.bind(qh, 1..=5, ()).ok();
+    app.notices.idler = globals.bind(qh, 1..=2, ()).ok();
     app
 }
 

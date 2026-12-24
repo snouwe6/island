@@ -14,6 +14,10 @@ use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{
+    self, ExtIdleNotificationV1,
+};
+use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
     Shape as Cursor, WpCursorShapeDeviceV1,
 };
@@ -35,6 +39,7 @@ use crate::sheet::Sheet;
 
 /// The left button, as Linux numbers it.
 const LEFT_BUTTON: u32 = 0x110;
+const RIGHT_BUTTON: u32 = 0x111;
 
 /// What the island knows about pointer and keyboard.
 pub struct Input {
@@ -134,6 +139,11 @@ impl Input {
         }
     }
 
+    /// The pointer is on the island.
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+
     pub fn show_cursor(&mut self, cursor: Cursor) {
         if self.over
             && self.cursor != Some(cursor)
@@ -184,6 +194,9 @@ impl Dispatch<WlPointer, ()> for App {
                 app.click()
             }
             Event::Button { button: LEFT_BUTTON, .. } => app.release(),
+            Event::Button { state: WEnum::Value(ButtonState::Pressed), button: RIGHT_BUTTON, .. } => {
+                app.put_card_away()
+            }
             Event::AxisSource { axis_source } => {
                 app.input.wheel = axis_source == WEnum::Value(AxisSource::Wheel);
             }
@@ -193,6 +206,20 @@ impl Dispatch<WlPointer, ()> for App {
             }
             _ => {}
         }
+    }
+}
+
+impl Dispatch<ExtIdleNotificationV1, ()> for App {
+    /// Nobody has typed or moved anything for a while, or somebody does again.
+    fn event(
+        app: &mut Self,
+        _: &ExtIdleNotificationV1,
+        event: ext_idle_notification_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        app.notices.paused = matches!(event, ext_idle_notification_v1::Event::Idled);
     }
 }
 
@@ -533,6 +560,7 @@ delegate_noop!(App: wl_shm_pool::WlShmPool);
 delegate_noop!(App: wl_region::WlRegion);
 delegate_noop!(App: ZwlrLayerShellV1);
 delegate_noop!(App: WpViewporter);
+delegate_noop!(App: ExtIdleNotifierV1);
 delegate_noop!(App: WpViewport);
 delegate_noop!(App: WpFractionalScaleManagerV1);
 delegate_noop!(App: WpCursorShapeManagerV1);

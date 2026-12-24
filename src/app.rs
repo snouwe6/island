@@ -10,6 +10,7 @@ use wayland_client::protocol::wl_output::WlOutput;
 
 use crate::battery::{Battery, Power};
 use crate::brightness::Brightness;
+use crate::card;
 use crate::clock;
 use crate::config::{self, Config, Place, Remembered};
 use crate::icons::Icons;
@@ -89,8 +90,8 @@ pub struct App {
     // What there is to see.
     pub motion: Motion,
     pub picker: Picker,
-    icons: Icons,
-    words: Option<Words>,
+    pub icons: Icons,
+    pub words: Option<Words>,
     figures: Option<Figures>,
     /// Icons instead of a list, and tinted ones.
     pub grid: bool,
@@ -140,7 +141,7 @@ pub struct App {
 
     // The pieces of screen it is drawn on.
     tools: Tools,
-    qh: QueueHandle<App>,
+    pub qh: QueueHandle<App>,
     pub main: Sheet,
     margins: (i32, i32),
     pub falling: Option<Sheet>,
@@ -306,6 +307,7 @@ impl App {
             self.set_up_music();
         }
         self.set_up_notices();
+        self.notices.stale = true;
         self.reload_theme();
         self.move_to_seat();
         self.fetch_icons();
@@ -366,6 +368,7 @@ impl App {
             let size = view::icon_size(self.grid, self.config.apps.names);
             self.icons.want(self.picker.apps.iter().map(|a| a.icon.as_str()), size, self.main.scale);
         }
+        self.fetch_card_icon();
     }
 
     pub fn icons_are_coming(&self) -> bool {
@@ -523,6 +526,7 @@ impl App {
         self.motion.width.go(self.layout.hovered, self.feels.open, now);
         self.input.stay_open();
         self.keep_message();
+        self.point_at_card();
         // A panel that grows under a resting pointer must not choose something by itself.
         if self.motion.open.value > 0.9 {
             self.pointer_moves();
@@ -537,7 +541,7 @@ impl App {
         if self.is_open() {
             self.input.close_soon_without_keyboard(now + self.config.behaviour.close_after);
         }
-        self.music.pointed = false;
+        (self.music.pointed, self.notices.pointed) = (false, None);
         self.draw();
     }
 
@@ -553,6 +557,7 @@ impl App {
             self.draw();
         }
         self.point_at_player(self.pointer());
+        self.point_at_card();
         self.show_cursor();
     }
 
@@ -575,7 +580,7 @@ impl App {
     }
 
     pub fn click(&mut self) {
-        if self.press_level() {
+        if self.press_level() || self.press_card() {
             return;
         }
         if self.press_player(self.pointer()) {
@@ -628,6 +633,9 @@ impl App {
     /// Two fingers. Over the programs they move the choice, above them they push the panel shut.
     pub fn scroll(&mut self, by: f64) {
         let (now, open) = (self.now(), self.motion.open.value);
+        if self.scroll_card(0.0, by) {
+            return;
+        }
         if !self.is_upright(by) {
             return;
         }
@@ -927,6 +935,8 @@ impl App {
                 pressed: self.music.pressed,
                 pointed: self.music.pointed,
             }),
+            card: self.notices.card.as_ref(),
+            pointed: self.notices.pointed,
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
             power: self.level(Kind::Battery).filter(|_| self.config.panel.battery),
         };
@@ -951,7 +961,9 @@ impl App {
     /// Over a fullscreen window only what the user just asked for or must know, until it has shrunk away.
     pub fn is_hidden(&self) -> bool {
         let message = self.messages.shown().is_some() || self.motion.message.moving;
-        self.hidden && !(message && self.messages.is_on_top())
+        let notice = self.notices.stage.shown().is_some() || self.motion.notice.moving;
+        let urgent = notice && self.notices.card.as_ref().is_some_and(|c| c.urgent);
+        self.hidden && !(message && self.messages.is_on_top()) && !urgent
     }
 
     /// Put the piece of screen where the island is, and say where on it the island goes.
@@ -966,14 +978,22 @@ impl App {
         let width = mix(m.width.value, self.layout.message_width(m.beside.value), message)
             + 2.0 * MUSIC * music_room(m, self.layout.style);
         let height = mix(self.layout.clock.1, self.layout.message.1, message);
+        let notice = m.notice.value.max(0.0);
+        let (width, height) = (mix(width, card::WIDTH, notice), mix(height, m.tall.value, notice));
         let clock = (width + hurry + swell * 1.6, height - hurry * 0.16 + swell);
         let width = mix(clock.0, self.layout.panel.0, open).max(24.0);
         let height = mix(clock.1, self.layout.panel.1, open).max(16.0);
         let hanging = m.x.value - width / 2.0;
         // A wide island stays on the screen; the clock may hang over a narrow window's edge.
-        let left =
-            mix(panel_left(m.x.value, width, self.screen.width), hanging, closed * (1.0 - message.min(1.0)));
+        let left = mix(
+            panel_left(m.x.value, width, self.screen.width),
+            hanging,
+            closed * (1.0 - message.max(notice).min(1.0)),
+        );
         let top = m.y.value + closed * hurry * 0.08;
+        // A window low on the screen: a notification goes up until it fits.
+        let lowest = (self.screen.height - m.tall.value - 8.0).max(8.0);
+        let top = mix(top, top.min(lowest), closed * notice.min(1.0));
 
         // The sheet moves in whole points, the island on it takes care of the rest.
         let sheet_left = (left + width / 2.0 - self.layout.sheet.0 / 2.0).floor();

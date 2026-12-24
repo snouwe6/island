@@ -405,6 +405,9 @@ impl App {
 
     /// Two fingers sideways. Like pages: pushed to the left, the next one comes.
     pub fn scroll_sideways(&mut self, by: f64) {
+        if self.scroll_card(by, 0.0) {
+            return;
+        }
         let on_player = !self.is_open() || self.layout.is_player(self.pointer());
         if !self.config.music.swipe || self.music.player.is_none() || !on_player {
             return;

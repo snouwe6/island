@@ -208,6 +208,14 @@ fn make(bytes: &[u8], (small, large): Sizes) -> Option<Cover> {
     Some(Cover { small: round(&small.to_rgba8(), CORNERS.0)?, large: round(&large.to_rgba8(), CORNERS.1)? })
 }
 
+/// The middle of any picture as a square with round corners, for the screen.
+pub fn square(picture: image::RgbaImage, side: u32) -> Option<Pixmap> {
+    let shorter = picture.width().min(picture.height());
+    let (x, y) = ((picture.width() - shorter) / 2, (picture.height() - shorter) / 2);
+    let middle = image::DynamicImage::from(picture).crop_imm(x, y, shorter, shorter);
+    round(&middle.resize_exact(side, side, FilterType::Triangle).to_rgba8(), CORNERS.0)
+}
+
 /// For the screen: blue first, multiplied by alpha, and with round corners.
 fn round(picture: &image::RgbaImage, corner: f64) -> Option<Pixmap> {
     let side = picture.width();

@@ -345,7 +345,8 @@ impl<'a> Server<'a> {
         let entry = plain(text("desktop-entry"), LETTERS[1]);
         let named =
             |name: &str| (!name.is_empty() && path_of(name).is_none()).then(|| plain(name, LETTERS[1]));
-        let buttons = actions.chunks_exact(2).filter(|a| a[0] != "default" && a[0].len() <= KEY);
+        let (pairs, _) = actions.as_chunks::<2>();
+        let buttons = pairs.iter().filter(|a| a[0] != "default" && a[0].len() <= KEY);
         let buttons = buttons.map(|a| (a[0].to_string(), plain(a[1], LETTERS[3])));
         let notice = Notice {
             id,
@@ -353,7 +354,7 @@ impl<'a> Server<'a> {
             title: plain(title, LETTERS[1]),
             body: plain(body, LETTERS[2]),
             buttons: buttons.filter(|b| !b.1.is_empty()).take(BUTTONS).collect(),
-            clickable: actions.chunks_exact(2).any(|a| a[0] == "default"),
+            clickable: pairs.iter().any(|a| a[0] == "default"),
             urgent: hints.get("urgency").and_then(|v| v.get::<u8>().ok()) == Some(2),
             expire,
             transient: yes("transient"),

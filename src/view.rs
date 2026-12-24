@@ -4,6 +4,7 @@
 //! looks, this is the file. Sizes come from `layout.rs`, colours from `theme.rs`.
 
 use crate::bars::{BARS, Levels};
+use crate::card::{self, Card, Part};
 use crate::clock::Now;
 use crate::config::{Place, Shown};
 use crate::cover::Cover;
@@ -47,6 +48,10 @@ pub struct View<'a> {
     pub trouble: Option<&'a str>,
     /// What is shown for a moment: how full it is, and how it should look.
     pub message: Option<(Kind, (f64, Tone))>,
+    /// The notification that shows, or still folds away.
+    pub card: Option<&'a Card>,
+    /// What of it the pointer is on.
+    pub pointed: Option<Part>,
     pub music: Option<Song<'a>>,
     /// The battery on the open panel. None: there is none, or it is not wanted.
     pub power: Option<(f64, Tone)>,
@@ -87,7 +92,8 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     let k = open.clamp(0.0, 1.0);
 
     // The body: a hairline with the background inside it.
-    let corner = mix(v.layout.clock.1 / 2.0, v.layout.corner, k);
+    let notice = v.motion.notice.value.clamp(0.0, 1.0);
+    let corner = mix(mix(v.layout.clock.1 / 2.0, card::CORNER, notice), v.layout.corner, k);
     c.body(s.x, s.y, s.width, s.height, corner, v.theme.line, 1.0);
     c.body(s.x + 1.0, s.y + 1.0, s.width - 2.0, s.height - 2.0, corner - 1.0, v.theme.background, 1.0);
 
@@ -101,8 +107,10 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     let room = MUSIC * music_room(v.motion, v.layout.style) * (1.0 - k);
     let whole = s;
     let s = Shape { x: s.x + room, width: s.width - 2.0 * room, ..s };
+    // Without what a notification adds to it.
+    let own = if notice < 0.9 { (s.width - card::WIDTH * notice) / (1.0 - notice) } else { v.layout.clock.0 };
     let widened =
-        ((s.width - stretch - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
+        ((own - stretch - v.layout.clock.0) / (v.layout.hovered - v.layout.clock.0)).clamp(0.0, 1.0);
     // A bar in the clock's place: the time makes room for it. On the panel both fit.
     // The battery goes beside the time, where the date is under the pointer.
     let (faded, aside) = match v.layout.style {
@@ -112,6 +120,8 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
         }
         Shown::Card => (0.0, 0.0),
     };
+    // A notification takes the clock's place in every style.
+    let faded = faded.max((notice * 2.5).min(1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0));
     if faded < 1.0 {
         clock(c, v, s, k, widened.max(aside), faded);
     }
@@ -153,6 +163,12 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     }
 
     let s = whole;
+    if let Some(card) = v.card {
+        let alpha = ((notice - 0.3) / 0.4).clamp(0.0, 1.0) * (1.0 - k * 5.0).clamp(0.0, 1.0);
+        if alpha > 0.0 {
+            card.draw(c, words, v, s, alpha);
+        }
+    }
     // What is on the panel appears once there is room for it.
     let alpha = ((open - 0.3) / 0.5).clamp(0.0, 1.0);
     if alpha > 0.0 {
@@ -269,6 +285,34 @@ fn clock(c: &mut Canvas, v: &View, s: Shape, k: f64, widened: f64, faded: f64) {
             let dot = mix(2.6, 5.4, k);
             let (x, y) = place(27.2 * dot, 7.0 * dot);
             c.dots(hour, minute, x, y, dot, fade(ink));
+        }
+    }
+}
+
+/// A program's icon, or the first letter of its name. `place` is its left, top and side.
+#[allow(clippy::too_many_arguments)]
+pub fn symbol(
+    c: &mut Canvas,
+    words: &mut Words,
+    v: &View,
+    (icon, name): (&str, &str),
+    (x, y, size): (f64, f64, f64),
+    tinted: bool,
+    alpha: f64,
+    clip: Clip,
+) {
+    let found = if icon.is_empty() { Icon::Missing } else { v.icons.get(icon, size, tinted) };
+    match found {
+        Icon::Ready(picture) => c.picture(picture, x, y, alpha),
+        Icon::Coming => {}
+        Icon::Missing => {
+            c.body(x, y, size, size, size * 0.27, v.theme.field, alpha);
+            let letter: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+            let height = size * 0.46;
+            let width = words.width(&letter, height, c.scale);
+            let top = y + (size - height * 1.45) / 2.0;
+            let ink = text_on(v.theme.field);
+            c.text(words, &letter, x + (size - width) / 2.0, top, height, ink, alpha, clip);
         }
     }
 }
@@ -582,20 +626,9 @@ impl Panel<'_, '_> {
     /// A program's icon. Tinted ones show their own colours while chosen: on the accent, a tint of the
     /// same accent would disappear.
     fn icon(&mut self, icon: &str, name: &str, x: f64, y: f64, size: f64, chosen: bool) {
-        let (sx, sy) = (self.x + x, self.y + y);
-        match self.v.icons.get(icon, size, self.v.tinted && !chosen) {
-            Icon::Ready(picture) => self.c.picture(picture, sx, sy, self.alpha),
-            Icon::Coming => {}
-            Icon::Missing => {
-                let theme = self.v.theme;
-                self.c.body(sx, sy, size, size, size * 0.27, theme.field, self.alpha);
-                let letter: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-                let height = size * 0.46;
-                let width = self.words.width(&letter, height, self.c.scale);
-                let top = y + (size - height * 1.45) / 2.0;
-                self.text(&letter, x + (size - width) / 2.0, top, height, text_on(theme.field));
-            }
-        }
+        let place = (self.x + x, self.y + y, size);
+        let tinted = self.v.tinted && !chosen;
+        symbol(self.c, self.words, self.v, (icon, name), place, tinted, self.alpha, self.clip);
     }
 
     /// The song, how far it is, and three buttons. Its cover comes from the clock, see `music`.

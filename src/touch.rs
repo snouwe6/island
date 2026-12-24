@@ -38,6 +38,8 @@ enum Does {
     Stop,
     /// Sideways: another song.
     Side,
+    /// Pushes the notification with this number back into the clock.
+    Fold(u32),
     /// Went where there is nothing to do.
     Nothing,
 }
@@ -46,6 +48,8 @@ enum Does {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum On {
     Closed,
+    /// A notification.
+    Card,
     Programs,
     Player,
     /// Anywhere else on the open panel.
@@ -57,6 +61,7 @@ enum Way {
     Pull,
     List,
     Side,
+    Fold,
     Nothing,
 }
 
@@ -69,10 +74,18 @@ fn way(on: On, side: f64, down: f64) -> Option<Way> {
     Some(match on {
         On::Closed | On::Player if sideways => Way::Side,
         On::Programs if !sideways => Way::List,
-        On::Closed if down > 0.0 => Way::Pull,
+        On::Card if sideways || down < 0.0 => Way::Fold,
+        On::Closed | On::Card if down > 0.0 => Way::Pull,
         On::Panel | On::Player if !sideways && down < 0.0 => Way::Pull,
         _ => Way::Nothing,
     })
+}
+
+impl Touch {
+    /// The notification with this number is under the finger and goes where it goes.
+    pub fn is_folding(&self, id: u32) -> bool {
+        matches!(self.does, Does::Fold(held) if held == id)
+    }
 }
 
 impl App {
@@ -114,6 +127,7 @@ impl App {
                     Does::List(self.motion.scroll.value, Pull::scroll(0.0, self.picker.places.height))
                 }
                 Way::Side => Does::Side,
+                Way::Fold => Does::Fold(self.notices.stage.shown().map_or(0, |n| n.id)),
                 Way::Nothing => Does::Nothing,
             };
         }
@@ -135,6 +149,11 @@ impl App {
                 }
             }
             Does::Side => self.scroll_sideways(-moved.0),
+            Does::Fold(id) => {
+                let id = *id;
+                let far = (on_screen.0 - touch.from.0).hypot(on_screen.1 - touch.from.1);
+                self.fold_card(id, far);
+            }
         }
     }
 
@@ -149,6 +168,7 @@ impl App {
             Does::Pull(pull) => self.let_go(&pull, time, false),
             Does::List(_, pull) => self.glide(-pull.speed(time)),
             Does::Stop => self.glide(0.0),
+            Does::Fold(id) => self.let_go_of_card(id),
             Does::Side | Does::Nothing => {}
         }
     }
@@ -199,7 +219,9 @@ impl App {
 
     fn finger_is_on(&self) -> On {
         let at = self.pointer();
-        if !self.is_open() {
+        if self.has_card() {
+            On::Card
+        } else if !self.is_open() {
             On::Closed
         } else if self.layout.is_player(at) {
             On::Player
@@ -222,6 +244,9 @@ mod tests {
             (On::Closed, 3.0, 20.0, Way::Pull),
             (On::Closed, 3.0, -20.0, Way::Nothing),
             (On::Closed, -20.0, 5.0, Way::Side),
+            (On::Card, 3.0, 20.0, Way::Pull),
+            (On::Card, 3.0, -20.0, Way::Fold),
+            (On::Card, -20.0, 5.0, Way::Fold),
             (On::Programs, 0.0, -20.0, Way::List),
             (On::Programs, 0.0, 20.0, Way::List),
             (On::Programs, 20.0, 0.0, Way::Nothing),

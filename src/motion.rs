@@ -49,6 +49,10 @@ pub struct Motion {
     pub message: Spring,
     /// 0 gives the message the clock's place, 1 puts it beside the time, as the battery is.
     pub beside: Spring,
+    /// 0 is only the clock, 1 shows a notification. Fingers push it back towards 0.
+    pub notice: Spring,
+    /// That notification's height.
+    pub tall: Spring,
     /// How full its bar is.
     pub level: Spring,
     /// 0 is only the clock, 1 has room for a cover and bars beside it.
@@ -76,6 +80,8 @@ impl Motion {
             rise: Spring::new(0.0, 0.1),
             message: Spring::new(0.0, 0.002),
             beside: Spring::new(0.0, 0.002),
+            notice: Spring::new(0.0, 0.002),
+            tall: Spring::new(0.0, 0.2),
             level: Spring::new(0.0, 0.001),
             music: Spring::new(0.0, 0.002),
             cover: Spring::new(1.0, 0.004),
@@ -84,7 +90,7 @@ impl Motion {
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 17] {
+    fn all(&self) -> [&Spring; 19] {
         [
             &self.open,
             &self.x,
@@ -99,6 +105,8 @@ impl Motion {
             &self.rise,
             &self.message,
             &self.beside,
+            &self.notice,
+            &self.tall,
             &self.level,
             &self.music,
             &self.cover,
@@ -107,7 +115,7 @@ impl Motion {
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 17] = [
+        let all: [&mut Spring; 19] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -121,6 +129,8 @@ impl Motion {
             &mut self.rise,
             &mut self.message,
             &mut self.beside,
+            &mut self.notice,
+            &mut self.tall,
             &mut self.level,
             &mut self.music,
             &mut self.cover,
@@ -149,11 +159,12 @@ impl Motion {
     }
 }
 
-/// How much room music has beside the time, 0 to 1. A bar in the clock's place takes it back.
+/// How much room music has beside the time, 0 to 1. A bar in the clock's place takes it back, and so
+/// does a notification.
 pub fn music_room(m: &Motion, style: Shown) -> f64 {
     let taken = match style {
         Shown::Stretch => m.message.value.clamp(0.0, 1.0) * (1.0 - m.beside.value.clamp(0.0, 1.0)),
         Shown::Card => 0.0,
     };
-    m.music.value.max(0.0) * (1.0 - taken)
+    m.music.value.max(0.0) * (1.0 - taken) * (1.0 - m.notice.value.clamp(0.0, 1.0))
 }

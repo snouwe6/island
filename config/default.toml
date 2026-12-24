@@ -73,6 +73,8 @@ ignore = []              # players to leave out, for example ["firefox"]; `islan
 [notifications]
 enabled = true           # show what other programs have to say, once no other notification server runs
 seconds = 5              # how long one shows; long texts stay a little longer
+pause = 1                # they wait until you have not typed or moved the pointer for this long, 8 seconds at
+                         # most; 0: they come at once
 muted = []               # programs whose messages only go to the list, for example ["Spotify"]
 
 [behaviour]

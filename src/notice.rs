@@ -166,6 +166,11 @@ impl Stage {
         self.waiting.len()
     }
 
+    /// Is there one that would come at the next pause?
+    pub fn wants_pause(&self) -> bool {
+        self.waiting.iter().any(|id| !self.stays(*id))
+    }
+
     /// How many came since you last looked at the list.
     pub fn unseen(&self) -> usize {
         self.list.iter().filter(|e| !e.2).count()
@@ -225,11 +230,12 @@ impl Stage {
     /// Look at the clock: what leaves, and what comes on.
     pub fn tick(&mut self, now: f64, moment: Moment) -> Vec<Out> {
         let mut out = vec![];
-        if moment.open {
-            // All of it is in the panel. What stays comes back afterwards.
-            if let Some(shown) = self.shown.take() {
-                self.waiting.push_front(shown.id);
-            }
+        // The panel has all of it, and a film is not disturbed. What still matters comes back afterwards.
+        let urgent = self.shown().is_some_and(|n| n.urgent);
+        if (moment.open || (moment.fullscreen && !urgent))
+            && let Some(shown) = self.shown.take()
+        {
+            self.waiting.push_front(shown.id);
         }
         if moment.open || self.quiet {
             let mut waiting = std::mem::take(&mut self.waiting);
@@ -509,6 +515,21 @@ mod tests {
     }
 
     #[test]
+    fn a_film_that_begins_sends_it_back_for_later() {
+        let film = Moment { fullscreen: true, ..FREE };
+        let mut s = with(vec![note(1), note(2)]);
+        s.tick(1.0, film);
+        assert_eq!((shown(&s), s.waiting()), (0, 2));
+        s.arrive(urgent(3), 2.0);
+        s.tick(2.0, film);
+        assert_eq!(shown(&s), 3, "nothing stands in its way");
+        s.put_away(3);
+        s.tick(500.0, FREE);
+        s.tick(504.0, FREE);
+        assert_eq!(shown(&s), 1, "in its old place, with a whole time");
+    }
+
+    #[test]
     fn an_open_panel_has_the_list_instead() {
         let open = Moment { open: true, ..FREE };
         let mut s = with(vec![note(1), note(2), question(3)]);
@@ -578,7 +599,7 @@ mod tests {
 
     #[test]
     fn a_flood_leaves_a_few_and_a_list() {
-        let mut s = with((1..=250).map(note).collect());
+        let s = with((1..=250).map(note).collect());
         assert_eq!((shown(&s), s.waiting()), (248, WAITING - 1), "the newest ones");
         assert_eq!((s.list().len(), s.unseen()), (KEPT, KEPT));
     }

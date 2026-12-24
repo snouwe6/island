@@ -223,12 +223,13 @@ pub struct Music {
 pub struct Notifications {
     pub enabled: bool,
     pub seconds: f64,
+    pub pause: f64,
     pub muted: Vec<String>,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Notifications { enabled: true, seconds: 5.0, muted: vec![] }
+        Notifications { enabled: true, seconds: 5.0, pause: 1.0, muted: vec![] }
     }
 }
 
@@ -390,6 +391,7 @@ impl Config {
             ("messages.low_seconds", self.messages.low_seconds, 0.3, 60.0),
             ("messages.step", self.messages.step, 1.0, 50.0),
             ("notifications.seconds", self.notifications.seconds, 1.0, 60.0),
+            ("notifications.pause", self.notifications.pause, 0.0, 8.0),
             ("music.paused_seconds", self.music.paused_seconds, 0.0, 3600.0),
             ("behaviour.visit_time", self.behaviour.visit_time, 0.2, 60.0),
             ("behaviour.swipe_distance", self.behaviour.swipe_distance, 50.0, 2000.0),

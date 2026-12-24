@@ -61,7 +61,8 @@ def start_window():
 
 def start_sound():
     """A sound server of its own, with two outputs that lead nowhere. It never opens real hardware."""
-    outputs = [f"--load=module-null-sink sink_name={name}" for name in ("speaker", "headphones")]
+    outputs = [f"--load=module-null-sink sink_name={name} sink_properties=device.description={name.title()}"
+               for name in ("speaker", "headphones")]
     server = subprocess.Popen(
         ["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", *outputs,
          "--load=module-native-protocol-unix auth-anonymous=1"],

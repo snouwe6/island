@@ -25,6 +25,7 @@ mod music;
 mod network;
 mod notice;
 mod notices;
+mod outputs;
 mod page;
 mod paint;
 mod picker;

@@ -9,6 +9,7 @@ use crate::bluetooth::{self, Bluetooth};
 use crate::clock;
 use crate::network::{self, Lock, Network, Radio, Trouble};
 use crate::notice::Notice;
+use crate::outputs::{self, Look, Output};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -16,6 +17,8 @@ pub enum Page {
     Programs,
     Network,
     Bluetooth,
+    /// Where the sound comes out.
+    Sound,
     Messages,
 }
 
@@ -26,6 +29,7 @@ pub enum Sign {
     Wifi(u8),
     Cable,
     Bluetooth,
+    Output(Look),
     /// Do not disturb: on or off.
     Bell(bool),
     /// The picture that came with this notification, else the icon of this name, else the program's letter.
@@ -39,6 +43,8 @@ pub enum Sign {
 pub enum Act {
     Network(network::Wish),
     Bluetooth(bluetooth::Wish),
+    /// The sound comes out here from now on.
+    Output(Output),
     /// The next of: off, for an hour, on.
     Quiet,
     /// To the program that sent this notification.
@@ -177,6 +183,26 @@ fn bluetooth_rows(blue: &Bluetooth) -> Vec<Row> {
     rows
 }
 
+fn output_rows(all: &[Output], blue: &Bluetooth) -> Vec<Row> {
+    if all.is_empty() {
+        return silence("a sound output", "PipeWire");
+    }
+    let row = |output: &Output| {
+        let battery = outputs::battery(output, blue).map(|b| format!("{b}%"));
+        let used = output.in_use.then(|| "In use".to_string());
+        Row {
+            name: output.name.clone(),
+            detail: used.into_iter().chain(battery).collect::<Vec<_>>().join(", "),
+            sign: Sign::Output(output.look),
+            bright: output.in_use,
+            act: Act::Output(output.clone()),
+            key: format!("{:?} {:?}", output.id, output.port),
+            ..Default::default()
+        }
+    };
+    all.iter().map(row).collect()
+}
+
 /// Newest first. `quiet` says how it is with "Do not disturb". Not `ours`: they go to another program.
 fn message_rows(list: &[(Notice, f64, bool)], ours: bool, quiet: String, hours: u32) -> Vec<Row> {
     let is_quiet = quiet != "Off";
@@ -273,7 +299,7 @@ impl App {
     /// Let the radios look around only while somebody can see it.
     fn watch(&mut self, yes: bool) {
         let looked = match self.page {
-            Page::Programs => return,
+            Page::Programs | Page::Sound => return,
             Page::Messages => return self.look_at_messages(yes),
             Page::Network => self.radios.ask_network(network::Wish::Watch(yes)),
             Page::Bluetooth => self.radios.ask_bluetooth(bluetooth::Wish::Watch(yes)),
@@ -288,6 +314,7 @@ impl App {
             Page::Programs => vec![],
             Page::Network => network_rows(&self.radios.net),
             Page::Bluetooth => bluetooth_rows(&self.radios.blue),
+            Page::Sound => output_rows(&self.sound_outputs, &self.radios.blue),
             Page::Messages => {
                 let list = self.notices.stage.list();
                 message_rows(list, self.notices.ours, self.quiet_in_words(), self.config.clock.hours)
@@ -339,6 +366,10 @@ impl App {
         let asked = match act {
             Act::Network(wish) => self.radios.ask_network(wish),
             Act::Bluetooth(wish) => self.radios.ask_bluetooth(wish),
+            Act::Output(output) => {
+                self.use_output(&output);
+                Ok(())
+            }
             Act::Quiet => {
                 self.next_quiet();
                 Ok(())
@@ -403,6 +434,7 @@ impl App {
             (None, Page::Programs) => "Search".into(),
             (None, Page::Network) => "Search networks".into(),
             (None, Page::Bluetooth) => "Search devices".into(),
+            (None, Page::Sound) => "Search outputs".into(),
             (None, Page::Messages) => "Search messages".into(),
         }
     }

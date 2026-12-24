@@ -334,6 +334,7 @@ impl App {
             KEY_BackSpace => self.erase(ctrl),
             KEY_n if ctrl => self.turn_to(Page::Network),
             KEY_b if ctrl => self.turn_to(Page::Bluetooth),
+            KEY_s if ctrl => self.turn_to(Page::Sound),
             KEY_m if ctrl && self.shows_bell() => self.turn_to(Page::Messages),
             KEY_Delete if self.page == Page::Messages && ctrl => self.clear_messages(),
             KEY_Delete if self.page == Page::Messages => self.put_chosen_away(),

@@ -14,6 +14,8 @@ use std::{env, fs, thread};
 
 use pulseaudio::protocol::{self, ChannelVolume, Command, SinkInfo, SubscriptionMask, Volume};
 
+use crate::outputs::{Output, worth_showing};
+
 /// The server's name for the output in use, whichever that is.
 const IN_USE: &std::ffi::CStr = c"@DEFAULT_SINK@";
 /// A server that says nothing for this long is not well.
@@ -43,6 +45,9 @@ enum Want {
 #[derive(Default)]
 struct Shared {
     now: Option<Loudness>,
+    outputs: Vec<Output>,
+    /// An output to use from now on, and a socket of it.
+    output: Option<(CString, Option<CString>)>,
     level: Option<f64>,
     mute: Option<bool>,
     /// How many times the island wanted something, and how many of those are done.
@@ -97,6 +102,20 @@ impl Sound {
         self.want(Want::Mute(yes));
     }
 
+    /// Where the sound can come out.
+    pub fn outputs(&self) -> Vec<Output> {
+        lock(&self.shared).outputs.clone()
+    }
+
+    /// Whatever plays moves there too: the server sees to that.
+    pub fn use_output(&self, id: CString, port: Option<CString>) {
+        let mut shared = lock(&self.shared);
+        shared.output = Some((id, port));
+        // Loudness is not asked for: the bar has to show what the new output has.
+        shared.asked += 1;
+        let _ = (&self.bell).write(&[1]);
+    }
+
     /// Only the newest wish counts: a Bluetooth headset would play them all, one after the other.
     fn want(&self, want: Want) {
         let mut shared = lock(&self.shared);
@@ -121,7 +140,7 @@ fn listen(shared: &Mutex<Shared>, bell: &UnixStream) {
         }
         {
             let mut shared = lock(shared);
-            shared.now = None;
+            (shared.now, shared.outputs, shared.output) = (None, vec![], None);
             (shared.level, shared.mute, shared.done) = (None, None, shared.asked);
         }
         if (&*bell).write(&[1]).is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock) {
@@ -300,6 +319,13 @@ impl Server {
         }
     }
 
+    fn all_outputs(&mut self) -> Result<Vec<SinkInfo>, Problem> {
+        let packet = self.ask(&Command::GetSinkInfoList)?;
+        let (_, all) =
+            protocol::read_reply_message::<protocol::SinkInfoList>(&mut Cursor::new(packet), self.version)?;
+        Ok(all)
+    }
+
     /// Pass everything on, both ways, until the server is gone.
     fn serve(&mut self, shared: &Mutex<Shared>, bell: &UnixStream) -> Result<(), Problem> {
         // How the channels were divided when there was last something to hear.
@@ -307,10 +333,17 @@ impl Server {
         self.tell(&Command::Subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER))?;
         self.changed = true;
         loop {
-            let (level, mute, asked) = {
+            let (level, mute, chosen, asked) = {
                 let mut shared = lock(shared);
-                (shared.level.take(), shared.mute.take(), shared.asked)
+                (shared.level.take(), shared.mute.take(), shared.output.take(), shared.asked)
             };
+            if let Some((id, port)) = chosen {
+                self.do_it(&Command::SetDefaultSink(id.clone()))?;
+                if let Some(port) = port {
+                    let port = protocol::SetPortParams { index: None, name: Some(id), port_name: port };
+                    self.do_it(&Command::SetSinkPort(port))?;
+                }
+            }
             if let Some(level) = level
                 && let Some(output) = self.output()?
             {
@@ -338,7 +371,9 @@ impl Server {
                 if let Some(o) = output.as_ref().filter(|o| loudest(&o.cvolume) > 0) {
                     balance = Some((o.name.clone(), o.cvolume));
                 }
+                let outputs = worth_showing(&self.all_outputs()?, output.as_ref().map(|o| &*o.name));
                 let mut shared = lock(shared);
+                shared.outputs = outputs;
                 shared.now = output.map(|o| Loudness {
                     level: loudest(&o.cvolume) as f64 / Volume::NORM.as_u32() as f64,
                     muted: o.muted,
@@ -370,7 +405,9 @@ impl Server {
     fn do_it(&mut self, command: &Command) -> Result<(), Problem> {
         let packet = self.ask(command)?;
         match protocol::read_ack_message(&mut Cursor::new(packet)) {
-            Err(protocol::ProtocolError::ServerError(e)) => eprintln!("island: the volume stays: {e:?}"),
+            Err(protocol::ProtocolError::ServerError(e)) => {
+                eprintln!("island: the sound stays as it is: {e:?}")
+            }
             other => _ = other?,
         }
         Ok(())
@@ -378,7 +415,7 @@ impl Server {
 }
 
 /// What the server knows about something, under this name. None if that is empty.
-fn fact(about: &protocol::Props, name: &std::ffi::CStr) -> Option<String> {
+pub fn fact(about: &protocol::Props, name: &std::ffi::CStr) -> Option<String> {
     let words = String::from_utf8_lossy(about.get_bytes(name)?);
     let words = words.trim_end_matches('\0').trim();
     (!words.is_empty()).then(|| words.into())

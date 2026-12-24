@@ -27,6 +27,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("place", "where the clock stays: follow, visit, top, or nothing for the next one"),
     ("sit", "short for place: on is follow, off is top"),
     ("volume", "up, down, mute or a number; up and down take a number too; nothing says how loud it is"),
+    ("output", "where the sound comes out: a NAME or next; nothing lists them"),
     ("brightness", "up, down or a number, like volume"),
     ("battery", "show how full it is, and whether the charger is in"),
     (
@@ -41,7 +42,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
         "watched",
         "say which programs use the microphone or a camera, or see the screen; go NAME: to its window",
     ),
-    ("page", "open the panel with: programs, wifi, bluetooth or messages"),
+    ("page", "open the panel with: programs, wifi, bluetooth, sound or messages"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
     ("reload", "read the settings and colours again, and look at the battery"),
@@ -94,6 +95,7 @@ impl App {
             }
             "volume" => return self.call_level(Kind::Volume, rest),
             "brightness" => return self.call_level(Kind::Brightness, rest),
+            "output" => return self.call_output(rest),
             "battery" => return self.call_battery(),
             "music" => return self.call_music(rest),
             "notifications" => return self.call_notices(rest),
@@ -102,8 +104,9 @@ impl App {
                     "programs" => Page::Programs,
                     "wifi" => Page::Network,
                     "bluetooth" => Page::Bluetooth,
+                    "sound" => Page::Sound,
                     "messages" => Page::Messages,
-                    _ => return Err("takes programs, wifi, bluetooth or messages".into()),
+                    _ => return Err("takes programs, wifi, bluetooth, sound or messages".into()),
                 };
                 self.show(true, None);
                 self.turn_to(page);

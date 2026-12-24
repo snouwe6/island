@@ -34,6 +34,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `message.rs` | What is shown for a moment, and until when |
 | `levels.rs` | Volume, brightness and battery: hearing, showing, changing |
 | `sound.rs` | Talks with the sound server, on a thread of its own |
+| `outputs.rs` | Where the sound can come out: which outputs are worth showing, their names, choosing one |
 | `brightness.rs` | Reads and sets the backlight |
 | `battery.rs` | Hears the charger and reads the battery, on a thread of its own, and decides what is news |
 | `music.rs` | Music beside the clock and on the panel: showing it, and what clicks and swipes do |

@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::battery::{News, news};
 use crate::layout::Spot;
 use crate::message::{Kind, Tone};
+use crate::page::Page;
 use crate::picker::steps;
 use crate::sound::Loudness;
 
@@ -67,6 +68,14 @@ impl App {
     pub fn hear(&mut self) {
         let Some(news) = self.sound.as_ref().and_then(|s| s.read()) else { return };
         let now = self.now();
+        let outputs = self.sound.as_ref().map(|s| s.outputs()).unwrap_or_default();
+        if outputs != self.sound_outputs {
+            self.sound_outputs = outputs;
+            if self.page == Page::Sound {
+                self.refresh_page();
+                self.draw();
+            }
+        }
         let before = std::mem::replace(&mut self.loudness, news);
         let Some(after) = &self.loudness else { return };
         if before.as_ref().is_none_or(|b| b.output != after.output) {

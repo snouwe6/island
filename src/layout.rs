@@ -31,6 +31,8 @@ const SWITCH: f64 = 56.0;
 const PLACE_SWITCH: f64 = 124.0;
 /// From the start of one word for a page to the next, at the left.
 pub const PAGE: f64 = 56.0;
+/// The third word stands here, as the second one is long.
+pub const SOUND: f64 = 130.0;
 
 /// Size of the closed island while it shows a message: stretched, and as a card below the clock.
 const STRETCHED: f64 = 280.0;
@@ -163,6 +165,7 @@ pub enum Switch {
     /// These open a page; on a page both are the way back.
     Network,
     Bluetooth,
+    Sound,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -375,6 +378,8 @@ impl Layout {
             return Some(Switch::Network);
         } else if (PAGE..2.0 * PAGE + 24.0).contains(&from_left) {
             return Some(Switch::Bluetooth);
+        } else if (2.0 * PAGE + 24.0..SOUND + SWITCH).contains(&from_left) && self.has_sound_word() {
+            return Some(Switch::Sound);
         }
         let from_right = self.panel.0 - EDGE + 10.0 - x;
         if (0.0..SWITCH).contains(&from_right) {
@@ -395,9 +400,14 @@ impl Layout {
             Switch::Tint => SWITCH,
             Switch::Place => 2.0 * SWITCH,
             // They stand at the left.
-            Switch::Network | Switch::Bluetooth => return EDGE,
+            Switch::Network | Switch::Bluetooth | Switch::Sound => return EDGE,
         };
         self.panel.0 - EDGE - before
+    }
+
+    /// A narrow panel has no room for the third word at the left.
+    pub fn has_sound_word(&self) -> bool {
+        self.footer_room(Switch::Place) > SOUND + 40.0
     }
 
     /// Room for the text at the left of the footer, beside the last word.
@@ -510,6 +520,7 @@ mod tests {
         let mut config = Config::default();
         config.panel.width = 320.0;
         let mut l = Layout::new(&config);
+        assert!(!l.has_sound_word() && l.switch_at((175.0, l.footer())) != Some(Switch::Sound));
         l.show_player(true);
         let p = l.player.unwrap();
         assert!(p.song.is_none() && p.text.0 < p.text.1);
@@ -523,6 +534,7 @@ mod tests {
         assert_eq!(l.switch_at((480.0, 408.0)), Some(Switch::View));
         assert_eq!(l.switch_at((420.0, 408.0)), Some(Switch::Tint));
         assert_eq!(l.switch_at((340.0, 408.0)), Some(Switch::Place));
-        assert_eq!((l.switch_at((200.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
+        assert_eq!(l.switch_at((175.0, 408.0)), Some(Switch::Sound));
+        assert_eq!((l.switch_at((235.0, 408.0)), l.switch_at((480.0, 300.0))), (None, None));
     }
 }

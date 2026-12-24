@@ -19,6 +19,7 @@ use crate::message::{Kind, Messages};
 use crate::motion::{Feels, Motion, music_room};
 use crate::music::Music;
 use crate::notices::Notices;
+use crate::outputs::Output;
 use crate::page::{Asking, Page, Row};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
@@ -104,6 +105,8 @@ pub struct App {
     // Volume, brightness and battery, and showing them. `levels.rs` has what they do.
     pub messages: Messages,
     pub sound: Option<Sound>,
+    /// Where the sound can come out.
+    pub sound_outputs: Vec<Output>,
     /// Tells who uses the microphone, a camera, or sees the screen.
     pub watched: Option<Watched>,
     /// Those it shows: first one for each kind, in the order of the marks.
@@ -193,6 +196,7 @@ impl App {
             sound: Sound::start().inspect_err(|e| eprintln!("island: no volume: {e}")).ok(),
             loudness: None,
             sound_settles: 0.0,
+            sound_outputs: vec![],
             watched: Watched::start().inspect_err(|e| eprintln!("island: cannot see who watches: {e}")).ok(),
             users: vec![],
             marks: vec![],
@@ -630,7 +634,8 @@ impl App {
                 _ if on_page => {}
                 Some(Switch::Network) if self.shows_pages() => self.turn_to(Page::Network),
                 Some(Switch::Bluetooth) if self.shows_pages() => self.turn_to(Page::Bluetooth),
-                Some(Switch::Network | Switch::Bluetooth) => {}
+                Some(Switch::Sound) if self.shows_pages() => self.turn_to(Page::Sound),
+                Some(Switch::Network | Switch::Bluetooth | Switch::Sound) => {}
                 Some(Switch::View) => self.set_view(!self.grid),
                 Some(Switch::Tint) => self.set_tint(!self.tinted),
                 // A message about trouble covers this word.
@@ -975,6 +980,7 @@ impl App {
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
             users: &self.users,
             marks: &self.marks,
+            output: self.output_look(),
             power: self.level(Kind::Battery).filter(|_| self.config.panel.battery),
         };
         let words = &mut self.words;

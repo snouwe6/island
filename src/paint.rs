@@ -123,6 +123,35 @@ impl Canvas<'_> {
         }
         self.line(b, 1.4 * u, c, a);
     }
+    /// Headphones, `size` wide.
+    pub fn headphones(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut b = PathBuilder::new();
+        let (start, up, over, end) = (at(2.0, 2.0), at(2.0, -8.0), at(14.0, -8.0), at(14.0, 2.0));
+        b.move_to(start.0, start.1);
+        b.cubic_to(up.0, up.1, over.0, over.1, end.0, end.1);
+        self.line(b, 1.6 * u, c, a);
+        for left in [1.0, 11.0] {
+            self.body(x + left * u, middle + 0.4 * u, 4.0 * u, 6.4 * u, 1.7 * u, c, a);
+        }
+    }
+    /// A screen on its foot, `size` wide.
+    pub fn screen(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut b = PathBuilder::new();
+        for (n, (dx, dy)) in
+            [(1.4, -5.6), (14.6, -5.6), (14.6, 3.2), (1.4, 3.2), (1.4, -5.6)].into_iter().enumerate()
+        {
+            let (px, py) = at(dx, dy);
+            if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+        let (from, to) = (at(5.0, 6.2), at(11.0, 6.2));
+        b.move_to(from.0, from.1);
+        b.line_to(to.0, to.1);
+        self.line(b, 1.5 * u, c, a);
+    }
     /// A microphone, `size` high, around its middle.
     pub fn microphone(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
         let u = size / 16.0;

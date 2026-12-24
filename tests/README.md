@@ -29,6 +29,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `scripts.py` | emoji, Japanese, Arabic and others, letters that nobody has, no fontconfig. The fonts come with `nix-shell` |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |
+| `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:

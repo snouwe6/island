@@ -34,6 +34,7 @@ Nothing is installed. Ctrl+C or `./start stop` ends it and gives Umbriel its own
 | set volume or brightness | drag the bar that shows when they change |
 | another song | two fingers sideways over the clock while music plays |
 | join a network, connect a headset | the words Wi-Fi and Bluetooth at the bottom, or Ctrl+N and Ctrl+B |
+| choose where the sound comes out | the word Sound at the bottom, or Ctrl+S |
 | pause, jump in a song | the player on the open panel |
 | go to the program that plays | click the cover or the song's name, or Ctrl+O |
 | go back | Escape, or click elsewhere, or push it shut with two fingers above the programs |

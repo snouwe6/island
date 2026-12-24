@@ -14,10 +14,11 @@ use crate::config::{Place, Shown};
 use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
 use crate::layout::{
-    Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PAGE, PLAYER_HEIGHT, Switch, Touch,
+    Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PAGE, PLAYER_HEIGHT, SOUND, Switch, Touch,
 };
 use crate::message::{Kind, Tone};
 use crate::motion::{Motion, music_room};
+use crate::outputs::Look;
 use crate::page::{Act, Page, Row, Sign};
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
@@ -71,6 +72,8 @@ pub struct View<'a> {
     /// Who listens and who watches, and the marks for it.
     pub users: &'a [Use],
     pub marks: &'a [watched::Kind],
+    /// What the sound comes out of.
+    pub output: Look,
     /// The battery on the open panel. None: there is none, or it is not wanted.
     pub power: Option<(f64, Tone)>,
 }
@@ -417,6 +420,10 @@ fn level(
     let symbol = s.x + bar.symbol();
     let ink = if silent { theme.dim } else { theme.ink };
     match kind {
+        // Silence has only one sign, whatever it comes out of.
+        Kind::Volume if v.output == Look::Headphones && !silent => {
+            c.headphones(symbol, middle, 16.0, ink, alpha)
+        }
         Kind::Volume => c.speaker(symbol, middle, 16.0, (!silent).then_some(level), ink, alpha),
         Kind::Brightness => c.sun(symbol, middle, 16.0, level, ink, alpha),
         Kind::Battery => {} // has no bar, see `battery`
@@ -719,6 +726,9 @@ impl Panel<'_, '_> {
                 self.c.waves(left, middle, 18.0, waves, sign, self.alpha);
             }
             Sign::Bluetooth => self.c.rune(left, middle, 18.0, sign, self.alpha),
+            Sign::Output(Look::Speaker) => self.c.speaker(left, middle, 18.0, Some(1.0), sign, self.alpha),
+            Sign::Output(Look::Headphones) => self.c.headphones(left, middle, 18.0, sign, self.alpha),
+            Sign::Output(Look::Screen) => self.c.screen(left, middle, 18.0, sign, self.alpha),
             Sign::Cable => self.c.plug(left, middle, 18.0, sign, self.alpha),
             Sign::Bell(rings) => self.c.bell(left + 9.0, middle, 17.0, !rings, sign, self.alpha),
             Sign::Message(id, icon, program) => match self.v.pictures.get(id) {
@@ -893,6 +903,9 @@ impl Panel<'_, '_> {
         }
         if v.pages && room > 2.0 * PAGE + 14.0 {
             self.text("Wi-Fi", EDGE, y, 12.0, v.theme.dim);
+            if v.layout.has_sound_word() {
+                self.text("Sound", EDGE + SOUND, y, 12.0, v.theme.dim);
+            }
             return self.text("Bluetooth", EDGE + PAGE, y, 12.0, v.theme.dim);
         }
         let (text, colour) = match (v.trouble, v.picker.chosen_app()) {

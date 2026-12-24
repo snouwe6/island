@@ -243,9 +243,20 @@ The words Wi-Fi and Bluetooth at the bottom of the panel open a page: the networ
 - A password goes straight to NetworkManager. The island does not keep it, and `island msg state` does not tell it. Closing the panel forgets what was typed.
 - An open network with the name of one you know with a password is shown as another one, and is never joined by itself.
 - Company networks (802.1X) and hidden ones have to be set up elsewhere once; then they can be joined here.
-- `pages = false` under `[panel]` takes the two words away. Keys and functions still work.
+- `pages = false` under `[panel]` takes the words away. Keys and functions still work.
 
 They need NetworkManager and BlueZ. Everything is also a function, for scripts: `island msg wifi` and `island msg bluetooth` say how it is, and `island msg help` lists the rest. `island msg wifi password` asks for the password, because the words of a command can be read by everybody on the computer.
+
+## Where the sound comes out
+
+The word Sound at the bottom of the panel, Ctrl+S or `island msg page sound` lists what is connected. Enter, a click or a tap chooses, and what plays moves along. The page stays open, so you can try another.
+
+- Empty sockets are left out. A screen has its own name, if it tells it.
+- A Bluetooth headset says how full it is, if it tells BlueZ.
+- While headphones are in use the volume bar has headphones instead of a loudspeaker.
+- `island msg output` lists them, `output NAME` chooses, `output next` goes round: good for a key.
+- Many laptops switch the speaker off while something is in the headphone socket. It is not in the list then.
+- A program that was given an output of its own, for example in pavucontrol, keeps it.
 
 ## Springs
 

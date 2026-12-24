@@ -84,6 +84,10 @@ camera = true            # has a camera open,
 screen = true            # or gets to see the screen
 ignore = []              # programs that may do so unseen; `island msg watched` says how they are called
 
+[session]
+actions = true           # find Lock, Sleep, Restart and so on among the programs
+lock_before_sleep = true # and stay awake when nothing locks the screen
+
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
                          # or "last": the one you chose last in the panel

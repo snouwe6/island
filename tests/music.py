@@ -143,9 +143,10 @@ if music().get("playing") is False:
     island("music", "play")
 
 time.sleep(1.2)  # the button springs back
-frames = state()["drawn"]
-time.sleep(3)
-check("the time counts once a second", 2 <= state()["drawn"] - frames <= 4, state()["drawn"] - frames)
+frames, minute = state()["drawn"], time.time() // 60
+time.sleep(10)  # long enough for the player to be asked twice where it is: that draws nothing
+drawn = state()["drawn"] - frames - (time.time() // 60 != minute)
+check("the time counts once a second, and nothing else draws", 9 <= drawn <= 11, drawn)
 
 # Jumping.
 player.told()

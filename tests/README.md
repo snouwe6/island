@@ -27,6 +27,7 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question. `devices.py` plays BlueZ |
 | `pages.py` | both pages, used by a person: joining, passwords, pairing, trouble, news while choosing, with a finger |
 | `scripts.py` | emoji, Japanese, Arabic and others, letters that nobody has, no fontconfig. The fonts come with `nix-shell` |
+| `session.py` | lock, sleep, restart: asking twice, held keys, a lock that nobody answers, programs in the way. `logind.py` plays logind and only writes down what it hears |
 | `watched.py` | who listens and watches: a real recording, cameras that are plain files, and `shares.py`, which plays PipeWire: paused, gone, restarted, nonsense |
 | `marks.py` | the marks for it: beside volume, music and notifications, over fullscreen, with names on the panel, clicks and a finger, settings |
 | `outputs.py` | choosing where the sound comes out: page, key, click, finger, function, one that comes and goes, and a stream that really moves |

@@ -186,8 +186,17 @@ impl Bus {
 
     /// Ask and wait. An answer that is an error is one here too.
     pub fn ask(&mut self, message: MarshalledMessage) -> Result<MarshalledMessage, Problem> {
+        self.ask_for(message, PATIENCE)
+    }
+
+    /// The same, for as long as this.
+    pub fn ask_for(
+        &mut self,
+        message: MarshalledMessage,
+        patience: Duration,
+    ) -> Result<MarshalledMessage, Problem> {
         let number = self.send(message)?;
-        settled(self.connection.wait_response(number, Timeout::Duration(PATIENCE))?)
+        settled(self.connection.wait_response(number, Timeout::Duration(patience))?)
     }
 
     /// A question somebody asked us.

@@ -11,16 +11,21 @@ python3 tests/start.py || exit 1
 # Each test has its own hidden screen, so they can run side by side.
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-tests=(use touch icons place again levels outputs battery header letters scripts notices list music watched marks goto seat finger network bluetooth pages)
-running=()
+tests=(use touch icons place again levels outputs battery header letters scripts notices list music watched session marks goto seat finger network bluetooth pages)
+# Not all at once: some measure whether the motion is smooth, and that needs a free moment.
+most=$(($(nproc) * 2))
 for name in "${tests[@]}"; do
-  tests/run python3 -u "tests/$name.py" target/release/island >"$logs/$name" 2>&1 &
-  running+=($!)
+  while (($(jobs -rp | wc -l) >= most)); do wait -n; done
+  {
+    tests/run python3 -u "tests/$name.py" target/release/island >"$logs/$name" 2>&1
+    echo $? >"$logs/$name.code"
+  } &
 done
+wait
 failed=0
-for i in "${!tests[@]}"; do
-  wait "${running[$i]}" || failed=1
-  echo "── ${tests[$i]}"
-  grep -v xkbcommon "$logs/${tests[$i]}" # it warns about keys this keyboard does not have
+for name in "${tests[@]}"; do
+  [ "$(cat "$logs/$name.code")" = 0 ] || failed=1
+  echo "── $name"
+  grep -v xkbcommon "$logs/$name" # it warns about keys this keyboard does not have
 done
 exit $failed

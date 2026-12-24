@@ -35,6 +35,7 @@ mod post;
 mod pull;
 mod radios;
 mod seat;
+mod session;
 mod sheet;
 mod sound;
 mod spring;
@@ -236,6 +237,7 @@ fn wait_and_act(
             bluetooth,
             app.notices.fd(),
             app.watched.as_ref().map_or(-1, |w| w.fd()),
+            app.session.fd(),
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -306,6 +308,9 @@ fn wait_and_act(
         }
         if has(14) {
             app.see_who_watches();
+        }
+        if has(15) {
+            app.hear_session();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

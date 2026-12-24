@@ -5,6 +5,7 @@ It reads changes as lines of JSON, and prints every function that is called.
 import asyncio
 import json
 import sys
+import time
 
 from dbus_fast import PropertyAccess, Variant
 from dbus_fast.aio import MessageBus
@@ -45,6 +46,12 @@ class Player(ServiceInterface):
         super().__init__("org.mpris.MediaPlayer2.Player")
         self.now = {"status": "Stopped", "title": "", "artist": "", "length": 0, "cover": "", "id": 1,
                     "position": 0, "next": True, "previous": True, "seek": True, "obeys": True}
+        self.since = time.monotonic()  # when it was at that position
+
+    def position(self):
+        """A song that plays goes on."""
+        gone = time.monotonic() - self.since if self.now["status"] == "Playing" else 0
+        return min(self.now["position"] + gone, self.now["length"] or float("inf"))
 
     def metadata(self):
         now = self.now
@@ -58,6 +65,8 @@ class Player(ServiceInterface):
 
     def change(self, changes):
         seeked, quiet = changes.pop("seeked", None), changes.pop("quiet", False)
+        changes.setdefault("position", self.position())
+        self.since = time.monotonic()
         self.now.update(changes)
         if not quiet:
             self.emit_properties_changed({"PlaybackStatus": self.now["status"], "Metadata": self.metadata()})
@@ -107,7 +116,7 @@ class Player(ServiceInterface):
 
     @dbus_property(access=READ)
     def Position(self) -> "x":
-        return int(self.now["position"] * 1e6)
+        return int(self.position() * 1e6)
 
     @dbus_property(access=READ)
     def CanGoNext(self) -> "b":

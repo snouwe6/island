@@ -168,6 +168,12 @@ def scroll(by, times, sideways=False):
         run("wlrctl", "pointer", "scroll", *(("0", str(by)) if sideways else (str(by), "0")))
 
 
+def pixels(x, y, width, height):
+    """This part of the screen, all from the same moment."""
+    return subprocess.run(["grim", "-s", "1", "-t", "ppm", "-g", f"{x},{y} {width}x{height}", "-"],
+                          capture_output=True, check=True).stdout
+
+
 def colour(x, y):
     """Red, green and blue of this point on the screen."""
     picture = subprocess.run(["grim", "-s", "1", "-t", "ppm", "-g", f"{x},{y} 1x1", "-"], capture_output=True).stdout

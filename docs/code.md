@@ -45,6 +45,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `post.rs` | The notification server on the bus, on a thread of its own: reads messages from strangers, with limits on everything |
 | `card.rs` | One notification: its texts cut, its places, and how it is drawn |
 | `notices.rs` | Notifications on the island: showing them, clicks and fingers, the list, Do not disturb |
+| `session.rs` | Lock, sleep, log out, restart, shut down: what is possible, asking twice, and seeing that the screen is locked |
 | `watched.rs` | Who uses the microphone or a camera, or sees the screen, on a thread of its own. What must not count |
 | `pipewire.rs` | The small part of PipeWire's protocol that says who gets pictures |
 | `users.rs` | What the island does with them: marks, names, the way to their windows |

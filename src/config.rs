@@ -27,6 +27,7 @@ pub struct Config {
     pub music: Music,
     pub notifications: Notifications,
     pub watched: Watched,
+    pub session: Session,
     pub behaviour: Behaviour,
     pub font: Font,
 }
@@ -227,6 +228,20 @@ pub struct Notifications {
     pub pause: f64,
     pub dot: bool,
     pub muted: Vec<String>,
+}
+
+/// Lock, sleep, restart and so on, among the programs.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Session {
+    pub actions: bool,
+    pub lock_before_sleep: bool,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session { actions: true, lock_before_sleep: true }
+    }
 }
 
 /// The marks while something listens or watches.

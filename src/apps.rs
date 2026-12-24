@@ -1,4 +1,5 @@
 //! The programs that can be opened, and how a few letters find them.
+use crate::session::Action;
 use std::{collections::HashSet, env, fs, path::PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,6 +15,8 @@ pub struct App {
     pub icon: String,
     /// It needs a terminal.
     pub terminal: bool,
+    /// Not a program: something the computer does itself.
+    pub action: Option<Action>,
 }
 
 /// The folders with desktop files, the user's own first.
@@ -88,6 +91,9 @@ fn tier(a: &App, q: &str) -> Option<u8> {
     let n = a.name.to_lowercase();
     if n.starts_with(q) {
         Some(0)
+    } else if a.action.is_some() {
+        // Only the beginning of its name is as good as a program's.
+        (n.contains(q) || a.words.contains(q)).then_some(3)
     } else if n.split([' ', '-', '_']).any(|w| w.starts_with(q)) {
         Some(1)
     } else if n.contains(q) {

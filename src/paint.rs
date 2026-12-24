@@ -2,6 +2,8 @@
 //!
 //! It knows nothing about the island. `view.rs` decides what is drawn where.
 
+use std::f64::consts::PI;
+
 use crate::text::{Figures, Words};
 use crate::theme::Rgb;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Rect, Transform};
@@ -122,6 +124,81 @@ impl Canvas<'_> {
             if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
         }
         self.line(b, 1.4 * u, c, a);
+    }
+    /// Points on a part of a circle, from one angle to another, for `line` and `fill`.
+    fn arc(b: &mut PathBuilder, (x, y): (f64, f64), radius: f64, from: f64, to: f64) {
+        for n in 0..=24 {
+            let (up, side) = (from + (to - from) * n as f64 / 24.0).sin_cos();
+            let (px, py) = ((x + side * radius) as f32, (y + up * radius) as f32);
+            if b.is_empty() { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+    }
+    /// A closed lock, `size` wide.
+    pub fn lock(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.body(x + 2.4 * u, middle - 1.0 * u, 11.2 * u, 8.4 * u, 2.2 * u, c, a);
+        let mut b = PathBuilder::new();
+        b.move_to((x + 4.8 * u) as f32, (middle - 0.6 * u) as f32);
+        Self::arc(&mut b, (x + 8.0 * u, middle - 4.0 * u), 3.2 * u, PI, 2.0 * PI);
+        b.line_to((x + 11.2 * u) as f32, (middle - 0.6 * u) as f32);
+        self.line(b, 1.6 * u, c, a);
+    }
+    /// A crescent moon: a circle that another one bites into.
+    pub fn moon(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let (moon, bite, apart, toward) = (6.6 * u, 5.4 * u, 4.4 * u, -PI / 4.0);
+        // Half of what each circle has inside the other, as an angle.
+        let half = |r: f64, other: f64| ((apart * apart + r * r - other * other) / (2.0 * apart * r)).acos();
+        let (outer, inner) = (half(moon, bite), half(bite, moon));
+        let centre = (x + 8.0 * u, middle);
+        let bitten = (centre.0 + apart * toward.cos(), centre.1 + apart * toward.sin());
+        let mut b = PathBuilder::new();
+        Self::arc(&mut b, centre, moon, toward + outer, toward + 2.0 * PI - outer);
+        Self::arc(&mut b, bitten, bite, toward + PI + inner, toward + PI - inner);
+        self.fill(b, c, a);
+    }
+    /// An arrow that leaves through a door.
+    pub fn door(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let lines: [&[(f64, f64)]; 3] = [
+            &[(7.0, -6.2), (2.4, -6.2), (2.4, 6.2), (7.0, 6.2)],
+            &[(6.6, 0.0), (14.0, 0.0)],
+            &[(10.8, -3.2), (14.0, 0.0), (10.8, 3.2)],
+        ];
+        for points in lines {
+            let mut b = PathBuilder::new();
+            for (dx, dy) in points {
+                let (px, py) = ((x + dx * u) as f32, (middle + dy * u) as f32);
+                if b.is_empty() { b.move_to(px, py) } else { b.line_to(px, py) }
+            }
+            self.line(b, 1.6 * u, c, a);
+        }
+    }
+    /// An arrow that goes round.
+    pub fn turn(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let (centre, radius) = ((x + 8.0 * u, middle), 5.8 * u);
+        let mut b = PathBuilder::new();
+        Self::arc(&mut b, centre, radius, 0.0, 1.72 * PI);
+        self.line(b, 1.6 * u, c, a);
+        // Its head stands where the circle ends.
+        let mut b = PathBuilder::new();
+        for (n, (dx, dy)) in [(13.2, -7.4), (13.2, -3.4), (9.2, -3.4)].into_iter().enumerate() {
+            let (px, py) = ((x + dx * u) as f32, (middle + dy * u) as f32);
+            if n == 0 { b.move_to(px, py) } else { b.line_to(px, py) }
+        }
+        self.line(b, 1.6 * u, c, a);
+    }
+    /// The sign on every power switch.
+    pub fn power(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        let mut b = PathBuilder::new();
+        Self::arc(&mut b, (x + 8.0 * u, middle + 0.8 * u), 5.8 * u, -0.28 * PI, 1.28 * PI);
+        self.line(b, 1.6 * u, c, a);
+        let mut b = PathBuilder::new();
+        b.move_to((x + 8.0 * u) as f32, (middle - 6.8 * u) as f32);
+        b.line_to((x + 8.0 * u) as f32, (middle - 0.6 * u) as f32);
+        self.line(b, 1.6 * u, c, a);
     }
     /// Headphones, `size` wide.
     pub fn headphones(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {

@@ -60,6 +60,8 @@ pub struct Input {
     keymap: Option<xkb::State>,
     /// Keys a second, and milliseconds before the first repeat.
     repeat: (i32, i32),
+    /// The key that is being handled was not pressed again: it is held down.
+    pub repeats: bool,
     /// The key held down, and when it repeats.
     held: Option<(u32, f64)>,
     /// We have the keyboard.
@@ -69,8 +71,6 @@ pub struct Input {
     asked: KeyboardInteractivity,
     /// The keyboard went elsewhere: close then.
     pub close_at: Option<f64>,
-    /// That is because the pointer left, so it is off again when the pointer comes back.
-    pointer_left: bool,
 }
 
 impl Default for Input {
@@ -88,12 +88,12 @@ impl Default for Input {
             cursor_manager: None,
             keymap: None,
             repeat: (25, 400),
+            repeats: false,
             held: None,
             focused: false,
             firm: false,
             asked: KeyboardInteractivity::None,
             close_at: None,
-            pointer_left: false,
         }
     }
 }
@@ -104,7 +104,7 @@ impl Input {
     /// Umbriel only hands it over when asked firmly. Once we have it we hold it loosely, so a click
     /// elsewhere takes it away again, and that closes the panel.
     pub fn take_keyboard(&mut self, yes: bool, sheet: &Sheet) {
-        (self.close_at, self.pointer_left) = (None, false);
+        self.close_at = None;
         self.firm = yes && !self.focused;
         if !yes {
             self.held = None;
@@ -128,15 +128,14 @@ impl Input {
     /// The pointer left. If the keyboard is not here either, nobody is using the panel.
     pub fn close_soon_without_keyboard(&mut self, at: f64) {
         if !self.focused && self.close_at.is_none() {
-            (self.close_at, self.pointer_left) = (Some(at), true);
+            self.close_at = Some(at);
         }
     }
 
-    /// The pointer is back. A panel that lost the keyboard to another window closes all the same.
+    /// The pointer is back, so the panel is in use again, whoever has the keyboard. It closes when
+    /// the pointer leaves the next time.
     pub fn stay_open(&mut self) {
-        if std::mem::take(&mut self.pointer_left) {
-            self.close_at = None;
-        }
+        self.close_at = None;
     }
 
     /// The pointer is on the island.
@@ -276,7 +275,6 @@ impl Dispatch<WlKeyboard, ()> for App {
                 (app.input.focused, app.input.held) = (false, None);
                 if app.is_open() {
                     app.input.close_at = Some(app.now() + app.config.behaviour.close_after);
-                    app.input.pointer_left = false;
                 }
             }
             Event::Key { key, state: WEnum::Value(KeyState::Pressed), .. } => {

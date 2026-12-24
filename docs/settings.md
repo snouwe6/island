@@ -192,6 +192,19 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 - `muted = ["Spotify"]` sends a program's messages straight to the list, by the name it gives itself.
 - The list has the last 100 messages, in memory only. Nothing of them is written to the disk, and a restart forgets them.
 
+## Lock, sleep, restart
+
+Type what you want: `lock`, `sleep`, `restart`, `shut down`, `log out`. They stand among the programs, after all others when nothing is typed. Only what this computer can do is there.
+
+- What ends your work asks twice: after the first Enter, click or tap the row says "Again to restart". Four seconds later, or when you go elsewhere, it is forgotten. Holding the key down does not count.
+- A program that must not be interrupted, such as a backup, is named, and then sleep asks twice too.
+- **The screen has to be locked by a program that listens for it** (your lock screen, or swayidle with `lock`). The island looks whether that happened, by logind's `LockedHint`, and says "The screen is NOT locked" when it did not. A lock screen that does not set that hint is reported as not locked, although it is.
+- Sleep locks first, and stays awake when that fails, until you press again. `lock_before_sleep = false` under `[session]` turns that off.
+- For a key: `island msg session lock`, `sleep`, `hibernate`, `logout`, `restart` or `shutdown`. These do not ask twice.
+- `actions = false` takes them out of the list. The functions still work. `hidden = ["Log out"]` under `[apps]` takes one away.
+
+They need logind, which is a part of systemd. Logging out is Umbriel's work.
+
 ## Who listens, who watches
 
 While a program uses the microphone or a camera, or gets to see the screen, the island shows it, whatever else it is doing. Over a fullscreen window only the marks are there, and clicks go through them.

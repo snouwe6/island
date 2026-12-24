@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use tiny_skia::Pixmap;
 
+use crate::apps::App;
 use crate::bars::{BARS, Levels};
 use crate::card::{self, Card, Part};
 use crate::clock::Now;
@@ -23,6 +24,7 @@ use crate::page::{Act, Page, Row, Sign};
 use crate::paint::{Canvas, Clip, mix};
 use crate::picker::Picker;
 use crate::players::Player;
+use crate::session::Action;
 use crate::text::{Figures, Words};
 use crate::theme::{Rgb, Theme, blend, text_on};
 use crate::watched::{self, Use};
@@ -72,6 +74,8 @@ pub struct View<'a> {
     /// Who listens and who watches, and the marks for it.
     pub users: &'a [Use],
     pub marks: &'a [watched::Kind],
+    /// What waits for a second press, or is being done: then the second is true.
+    pub pressed: Option<(Action, bool)>,
     /// What the sound comes out of.
     pub output: Look,
     /// The battery on the open panel. None: there is none, or it is not wanted.
@@ -673,14 +677,16 @@ impl Panel<'_, '_> {
             }
             if v.icons_in_list {
                 let size = icon_size(false, false);
-                self.icon(app.icon.as_str(), &app.name, x - 2.0, y + 7.0 + rise, size, chosen);
+                self.entry_icon(app, x - 2.0, y + 7.0 + rise, size, chosen);
                 x += size + 10.0;
             }
-            let room = v.layout.panel.0 - EDGE - x - if chosen { 48.0 } else { 0.0 };
+            let end = self.press(app).or(chosen.then(|| "Enter".into())).unwrap_or_default();
+            let taken = if end.is_empty() { 0.0 } else { self.words.width(&end, 12.0, self.c.scale) + 14.0 };
+            let room = v.layout.panel.0 - EDGE - x - taken;
             let name = self.words.shorten(&app.name, 15.0, room, self.c.scale);
             self.text(&name, x, y + 9.0 + rise, 15.0, colour);
-            if chosen {
-                self.text_right("Enter", EDGE, y + 11.0, 12.0, colour);
+            if !end.is_empty() {
+                self.text_right(&end, EDGE, y + 11.0, 12.0, colour);
             }
         }
         self.alpha = whole;
@@ -765,15 +771,40 @@ impl Panel<'_, '_> {
             let chosen = self.is_chosen(column, row);
             let y = y + v.motion.rise.value;
             let top = if v.names { 8.0 } else { (places.height - 6.0 - size) / 2.0 };
-            self.icon(app.icon.as_str(), &app.name, x + (places.width - size) / 2.0, y + top, size, chosen);
+            self.entry_icon(app, x + (places.width - size) / 2.0, y + top, size, chosen);
             if v.names {
                 let colour = if chosen { v.theme.on_accent } else { v.theme.ink };
-                let name = self.words.shorten(&app.name, 12.0, places.width - 16.0, self.c.scale);
+                // There is no room for more under an icon.
+                let name = if self.press(app).is_some() { "Again?" } else { &app.name };
+                let name = self.words.shorten(name, 12.0, places.width - 16.0, self.c.scale);
                 let width = self.words.width(&name, 12.0, self.c.scale);
                 self.text(&name, x + (places.width - width) / 2.0, y + 52.0, 12.0, colour);
             }
         }
         self.alpha = whole;
+    }
+
+    /// What a row says at its end after the first press, or while it is being done.
+    fn press(&self, app: &App) -> Option<String> {
+        let (_, busy) = self.v.pressed.filter(|p| app.action == Some(p.0))?;
+        Some(if busy { "One moment".into() } else { format!("Again to {}", app.name.to_lowercase()) })
+    }
+
+    /// A program's icon, or the sign of something the computer does itself.
+    fn entry_icon(&mut self, app: &App, x: f64, y: f64, size: f64, chosen: bool) {
+        let Some(action) = app.action else {
+            return self.icon(app.icon.as_str(), &app.name, x, y, size, chosen);
+        };
+        let ink = if chosen { self.v.theme.on_accent } else { self.v.theme.ink };
+        let sign = size * 0.72; // as heavy as the icons beside it
+        let (left, middle) = (self.x + x + (size - sign) / 2.0, self.y + y + size / 2.0);
+        match action {
+            Action::Lock => self.c.lock(left, middle, sign, ink, self.alpha),
+            Action::Sleep | Action::Hibernate => self.c.moon(left, middle, sign, ink, self.alpha),
+            Action::LogOut => self.c.door(left, middle, sign, ink, self.alpha),
+            Action::Restart => self.c.turn(left, middle, sign, ink, self.alpha),
+            Action::ShutDown => self.c.power(left, middle, sign, ink, self.alpha),
+        }
     }
 
     /// A program's icon. Tinted ones show their own colours while chosen: on the accent, a tint of the
@@ -908,10 +939,14 @@ impl Panel<'_, '_> {
             }
             return self.text("Bluetooth", EDGE + PAGE, y, 12.0, v.theme.dim);
         }
+        let again;
         let (text, colour) = match (v.trouble, v.picker.chosen_app()) {
             (Some(trouble), _) => (trouble, v.theme.alarm),
             // Without names under the icons, the chosen one's name is here.
-            (None, Some(app)) if v.grid && !v.names => (app.name.as_str(), v.theme.ink),
+            (None, Some(app)) if v.grid && !v.names => {
+                again = self.press(app).unwrap_or(app.name.clone());
+                (again.as_str(), v.theme.ink)
+            }
             _ => ("Esc to go back", v.theme.dim),
         };
         let text = self.words.shorten(text, 12.0, room, self.c.scale);

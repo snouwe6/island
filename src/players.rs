@@ -91,6 +91,14 @@ impl Player {
         (self.at + since).clamp(0.0, self.length.unwrap_or(f64::MAX))
     }
 
+    /// The same to look at. It was only asked where it is, and it is where it was thought to be.
+    pub fn looks_like(&self, other: &Player, now: Instant) -> bool {
+        let apart = (self.position(now) - other.position(now)).abs();
+        // Everything but the moment it was read.
+        let same = Player { at: other.at, read: other.read, ..self.clone() };
+        same == *other && apart < 0.25
+    }
+
     /// It is being sent there; show that until the player says so itself.
     pub fn jump(&mut self, to: f64) {
         (self.at, self.read) = (self.within(to), Instant::now());
@@ -642,6 +650,19 @@ mod tests {
             ("Metadata".to_string(), Value::Map(song)),
         ]);
         Known { player: Some(player("x", &all)), started, ..Known::default() }
+    }
+
+    #[test]
+    fn being_where_it_was_thought_to_be_is_no_news() {
+        let now = Instant::now() + Duration::from_secs(20); // after both were read
+        let before = known("Playing", "one", 1).player.unwrap();
+        let later =
+            Player { at: before.at + 5.0, read: before.read + Duration::from_secs(5), ..before.clone() };
+        assert!(later.looks_like(&before, now));
+        let jumped = Player { at: before.at + 9.0, ..later.clone() };
+        assert!(!jumped.looks_like(&before, now));
+        assert!(!Player { playing: false, ..later.clone() }.looks_like(&before, now));
+        assert!(!Player { title: "two".into(), ..later }.looks_like(&before, now));
     }
 
     #[test]

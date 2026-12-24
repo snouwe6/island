@@ -147,7 +147,15 @@ impl App {
         }
         self.show_music();
         self.fetch_cover();
-        self.draw();
+        let same = match (&before, &self.music.player) {
+            (Some(before), Some(after)) => after.looks_like(before, Instant::now()),
+            (None, None) => true,
+            _ => false,
+        };
+        // It is asked every few seconds. Most answers are no news.
+        if !same {
+            self.draw();
+        }
     }
 
     /// Room beside the time, or not.
@@ -365,7 +373,7 @@ impl App {
     /// closes. Players are not asked first: on Wayland most of them cannot come forward by themselves.
     fn go_to_player(&mut self) -> Result<(), String> {
         if self.picker.apps.is_empty() {
-            self.picker.fill(apps::all(), &self.config.apps.hidden); // the panel was never open
+            self.picker.fill(self.everything(), &self.config.apps.hidden); // the panel was never open
         }
         match self.way_to_player().ok_or("the player has no window")? {
             Way::Window(id) => umbriel::go_to(&id)?,

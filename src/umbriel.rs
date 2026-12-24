@@ -122,6 +122,11 @@ pub fn go_to(window: &str) -> Result<(), String> {
     tell(json!({"cmd": "action", "action": "window-focus", "window": window}))
 }
 
+/// End the session at once. The island has asked twice already.
+pub fn log_out() -> Result<(), String> {
+    tell(json!({"cmd": "action", "action": "session-quit", "skip_confirmation": true}))
+}
+
 /// Start a program, as if Umbriel's own key did it.
 pub fn spawn(command: &str) -> Result<(), String> {
     tell(json!({"cmd": "action", "action": "spawn", "command": command}))

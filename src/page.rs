@@ -4,7 +4,7 @@
 //! the screen and typing to find something work the same everywhere. What a row does is its `Act`.
 
 use crate::app::App;
-use crate::apps::{self, App as Program};
+use crate::apps::App as Program;
 use crate::bluetooth::{self, Bluetooth};
 use crate::clock;
 use crate::network::{self, Lock, Network, Radio, Trouble};
@@ -256,6 +256,7 @@ impl App {
             return;
         }
         let now = self.now();
+        self.forget_press();
         self.forget_password();
         self.watch(false);
         (self.page, self.trouble) = (page, None);
@@ -267,7 +268,7 @@ impl App {
             _ => as_programs(&self.rows),
         };
         if page == Page::Programs {
-            self.picker.fill(apps::all(), &self.config.apps.hidden);
+            self.picker.fill(self.everything(), &self.config.apps.hidden);
         }
         self.picker.search();
         self.picker.rearrange(self.layout.places(self.is_grid()));

@@ -47,7 +47,7 @@ check("45 of scrolling moves two rows", state()["chosen"] == 3 and state()["open
 scroll(-5, 9)
 check("and back", state()["chosen"] == 1, state()["chosen"])
 scroll(15, 20)
-check("stops at the last", state()["chosen"] == 9, state()["chosen"])
+check("stops at the last, which is Log out", state()["chosen"] == 10, state()["chosen"])
 scroll(-15, 20)
 check("stops at the first, still open", state()["chosen"] == 0 and state()["open"] == 1, state()["chosen"])
 

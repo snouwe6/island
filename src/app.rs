@@ -26,6 +26,7 @@ use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
 use crate::radios::Radios;
 use crate::seat::{fall, panel_left, seat};
+use crate::session::Session;
 use crate::sheet::{Sheet, Tools};
 use crate::sound::{Loudness, Sound};
 use crate::spring::rubber;
@@ -127,6 +128,7 @@ pub struct App {
     /// What plays, and showing it. `music.rs` has what it does.
     pub music: Music,
     pub radios: Radios,
+    pub session: Session,
     /// What other programs have to say. `notices.rs` has what it does.
     pub notices: Notices,
     /// What the panel shows, and its rows if those are not programs.
@@ -208,6 +210,7 @@ impl App {
             dragged: None,
             music: Music::default(),
             radios: Radios::default(),
+            session: Session::new().expect("two ends of a line can be made"),
             notices: Notices::new(),
             page: Page::Programs,
             rows: vec![],
@@ -340,10 +343,12 @@ impl App {
     /// Open or close. `speed` is what the fingers gave it, in openings per second.
     pub fn show(&mut self, open: bool, speed: Option<f64>) {
         let now = self.now();
+        self.forget_press();
         if let Some(speed) = speed {
             self.motion.open.speed = speed;
         }
         if open && !self.is_open() {
+            self.look_at_session();
             self.prepare();
             self.arrange_player();
             // A window low on the screen: the panel goes up until it fits.
@@ -367,7 +372,7 @@ impl App {
     /// Fill the panel before it shows.
     fn prepare(&mut self) {
         if self.picker.apps.is_empty() {
-            self.picker.fill(apps::all(), &self.config.apps.hidden);
+            self.picker.fill(self.everything(), &self.config.apps.hidden);
         }
         self.picker.query.clear();
         self.picker.search();
@@ -380,7 +385,8 @@ impl App {
         let programs = self.page == Page::Programs;
         if self.is_open() && programs && (self.grid || self.config.apps.icons_in_list) {
             let size = view::icon_size(self.grid, self.config.apps.names);
-            self.icons.want(self.picker.apps.iter().map(|a| a.icon.as_str()), size, self.main.scale);
+            let programs = self.picker.apps.iter().filter(|a| a.action.is_none());
+            self.icons.want(programs.map(|a| a.icon.as_str()), size, self.main.scale);
         }
         self.fetch_card_icon();
         self.fetch_row_icons();
@@ -423,6 +429,7 @@ impl App {
         let moved = self.picker.choose(by);
         self.motion.scroll.hold(self.picker.first_row() as f64);
         if moved {
+            self.forget_press();
             self.motion.highlight(self.picker.position(), self.feels.highlight, now);
         } else if !self.picker.found.is_empty() {
             self.motion.knock(by.signum() as f64, self.feels.highlight, now);
@@ -432,6 +439,7 @@ impl App {
     /// Search for this text. The typing line hops along and the results come up from below.
     pub fn search(&mut self, query: String) {
         let now = self.now();
+        self.forget_press();
         let before = std::mem::take(&mut self.picker.found);
         self.picker.query = query;
         if self.asking.is_some() {
@@ -484,6 +492,9 @@ impl App {
             return self.act();
         }
         let Some(app) = self.picker.chosen_app() else { return };
+        if let Some(action) = app.action {
+            return self.press_action(action);
+        }
         match self.start(app) {
             Ok(()) => self.show(false, None),
             Err(e) => self.trouble = Some(format!("Umbriel would not open it: {e}")),
@@ -963,6 +974,7 @@ impl App {
             names: self.config.apps.names,
             icons_in_list: self.config.apps.icons_in_list,
             trouble: self.trouble.as_deref(),
+            pressed: self.session.pressed(),
             music: self.music.player.as_ref().map(|player| Song {
                 player,
                 cover: self.music.covers.as_ref().and_then(|c| c.now.as_ref()),
@@ -1062,7 +1074,9 @@ impl App {
         let mut next = now + clock::until_next_minute() + 0.02;
 
         if let Some(key) = self.input.repeated_key(now) {
+            self.input.repeats = true;
             self.key(key);
+            self.input.repeats = false;
         }
         next = next.min(self.input.next_repeat());
 
@@ -1098,6 +1112,7 @@ impl App {
         next = next.min(self.messages.next());
         next = next.min(self.music_alarm(now));
         next = next.min(self.notice_alarm(now));
+        next = next.min(self.session_alarm(now));
 
         if let Some(push) = &self.push {
             if now >= push.until {

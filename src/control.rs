@@ -45,6 +45,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("page", "open the panel with: programs, wifi, bluetooth, sound or messages"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
+    ("session", "lock, sleep, hibernate, logout, restart or shutdown, without asking twice"),
     ("reload", "read the settings and colours again, and look at the battery"),
     ("state", "say how it is, for scripts"),
     ("touch", "pretend a finger on the touchscreen, for tests: d X Y SECONDS, m X Y SECONDS, u SECONDS, c"),
@@ -123,6 +124,7 @@ impl App {
             "finger" => self.finger(rest),
             "touch" => self.pretend_touch(rest),
             "watched" => return self.call_watched(rest),
+            "session" => return self.call_session(rest),
             "state" => return Ok(self.state()),
             "help" => {
                 let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:10} {what}")).collect();
@@ -210,6 +212,8 @@ impl App {
             "frames": self.frames.shown,
             "late": self.frames.late,
             "trouble": self.trouble,
+            // Waits for a second press.
+            "armed": self.session.pressed().filter(|p| !p.1).map(|p| p.0.name()),
         })
         .to_string()
     }

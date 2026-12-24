@@ -181,6 +181,48 @@ impl Server {
         }
     }
 
+    pub fn fd(&self) -> RawFd {
+        self.stream.as_raw_fd()
+    }
+
+    /// From now on, say when a program begins or ends recording.
+    pub fn follow_recordings(&mut self) -> Result<(), Problem> {
+        self.tell(&Command::Subscribe(SubscriptionMask::SOURCE_OUTPUT))
+    }
+
+    /// Take in one piece of news. Call it when there is something to read: it waits otherwise.
+    pub fn hear(&mut self) -> Result<(), Problem> {
+        self.read().map(drop)
+    }
+
+    /// The programs that listen to a microphone now, with their processes. Not those that record what the
+    /// speakers play, only measure how loud it is, or have paused.
+    pub fn recordings(&mut self) -> Result<Vec<(String, Option<i32>)>, Problem> {
+        let packet = self.ask(&Command::GetSourceInfoList)?;
+        let (_, sources) =
+            protocol::read_reply_message::<protocol::SourceInfoList>(&mut Cursor::new(packet), self.version)?;
+        let packet = self.ask(&Command::GetSourceOutputInfoList)?;
+        let (_, all) = protocol::read_reply_message::<protocol::SourceOutputInfoList>(
+            &mut Cursor::new(packet),
+            self.version,
+        )?;
+        let speakers =
+            |index: u32| sources.iter().any(|s| s.index == index && s.monitor_of_sink_index.is_some());
+        let listens = all.iter().filter(|r| {
+            let measures = r.resample_method.as_deref() == Some(c"peaks")
+                || fact(&r.props, c"resample.peaks").as_deref() == Some("true");
+            !(r.corked || measures || speakers(r.source_index))
+        });
+        Ok(listens
+            .map(|r| {
+                let names = [c"application.name", c"application.process.binary"];
+                let name = names.iter().find_map(|name| fact(&r.props, name));
+                let process = fact(&r.props, c"application.process.id").and_then(|id| id.parse().ok());
+                (name.unwrap_or_else(|| r.name.to_string_lossy().into_owned()), process)
+            })
+            .collect())
+    }
+
     /// Send a command that is answered with yes or no.
     fn tell(&mut self, command: &Command) -> Result<(), Problem> {
         let packet = self.ask(command)?;
@@ -333,6 +375,13 @@ impl Server {
         }
         Ok(())
     }
+}
+
+/// What the server knows about something, under this name. None if that is empty.
+fn fact(about: &protocol::Props, name: &std::ffi::CStr) -> Option<String> {
+    let words = String::from_utf8_lossy(about.get_bytes(name)?);
+    let words = words.trim_end_matches('\0').trim();
+    (!words.is_empty()).then(|| words.into())
 }
 
 /// Which of our commands this packet answers. News from the server has no number (all ones).

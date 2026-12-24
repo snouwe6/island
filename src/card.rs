@@ -133,6 +133,11 @@ impl Card {
         (PAD + n as f64 * (width + BETWEEN), self.height - PAD - BUTTON + 4.0)
     }
 
+    /// Middle of its first line, where the marks for a microphone in use stand too.
+    pub fn first_line(&self) -> f64 {
+        self.title_top() + TITLE.1 / 2.0
+    }
+
     pub fn at(&self, (x, y): (f64, f64)) -> Option<Part> {
         if !(0.0..WIDTH).contains(&x) || !(0.0..self.height).contains(&y) {
             return None;

@@ -37,7 +37,7 @@ fn parent(stat: &str) -> Option<i32> {
 }
 
 /// `org.mozilla.firefox`, `Firefox` and `firefox.desktop` are the same.
-fn is_same(one: &str, other: &str) -> bool {
+pub fn is_same(one: &str, other: &str) -> bool {
     let plain = |name: &str| name.trim().trim_end_matches(".desktop").to_lowercase();
     let last = |name: &str| name.rsplit('.').next().unwrap_or("").to_string();
     let (one, other) = (plain(one), plain(other));

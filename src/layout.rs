@@ -46,6 +46,16 @@ const BESIDE_DATE: f64 = 120.0;
 /// A bar shorter than this is of no use.
 const SHORTEST: f64 = 60.0;
 
+/// Room for one mark at the right end of the closed island, and what the first one needs more.
+const MARK: f64 = 17.0;
+const FIRST_MARK: f64 = 5.0;
+/// Middle of the row under the time that says who listens and who watches.
+const USERS: f64 = 72.0;
+/// The time and the date go up this far to make room for that row.
+const LIFT: f64 = 10.0;
+/// More than this many do not fit beside each other.
+pub const MOST_USERS: usize = 3;
+
 /// Sides of the cover: beside the clock, and on the panel.
 pub const COVER: [f64; 2] = [20.0, 56.0];
 /// How much wider the closed island gets on each side for the cover and for the bars.
@@ -173,6 +183,8 @@ pub struct Layout {
     pub style: Shown,
     /// None: no music, or it is not wanted there.
     pub player: Option<Player>,
+    /// How far the time and what is beside it have gone up on the panel.
+    pub lift: f64,
     list: Places,
     grid: Places,
 }
@@ -197,6 +209,7 @@ impl Layout {
             corner: config.panel.corner,
             sheet: (width + ROOM.0, height + ROOM.1 + if config.music.panel { PLAYER } else { 0.0 }),
             player: None,
+            lift: 0.0,
             message: match config.messages.style {
                 Shown::Stretch => (STRETCHED.max(clock.0), clock.1),
                 Shown::Card => (CARD.0.max(clock.0), clock.1 + CARD.1),
@@ -273,7 +286,7 @@ impl Layout {
     /// Where a message's bar goes on an island this wide. None when a narrow panel has no room.
     pub fn bar(&self, width: f64, open: bool) -> Option<Bar> {
         let (left, right, middle) = match (open, self.style) {
-            (true, _) => (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0),
+            (true, _) => (BESIDE_TIME, self.panel.0 - EDGE - BESIDE_DATE, 47.0 - self.lift),
             (false, Shown::Stretch) => (GAP, width - GAP, self.clock.1 / 2.0),
             (false, Shown::Card) => (GAP, width - GAP, self.clock.1 + CARD.1 / 2.0 - 4.0),
         };
@@ -305,12 +318,42 @@ impl Layout {
 
     /// Middle of the bell on the panel: between the message's bar and the battery, above the date.
     pub fn bell(&self) -> (f64, f64) {
-        (self.panel.0 - EDGE - 98.0, 36.0)
+        (self.panel.0 - EDGE - 98.0, 36.0 - self.lift)
     }
 
     pub fn is_bell(&self, (x, y): (f64, f64)) -> bool {
         let (middle, height) = self.bell();
         (x - middle).abs() <= 18.0 && (y - height).abs() <= 18.0
+    }
+
+    /// How much of the closed island's right end belongs to so many marks. Nothing else is drawn there.
+    pub fn marks_room(marks: f64) -> f64 {
+        let marks = marks.max(0.0);
+        marks * MARK + marks.min(1.0) * FIRST_MARK
+    }
+
+    /// Middle of the mark at this place, from the island's right end. The last one is the outermost.
+    pub fn mark(place: usize, marks: usize) -> f64 {
+        MARK * (marks - place) as f64
+    }
+
+    /// Room for those names, as much as so many marks need.
+    pub fn make_room_for(&mut self, marks: f64) {
+        self.lift = LIFT * marks.clamp(0.0, 1.0);
+    }
+
+    /// Left edge, middle and width of the name at this place.
+    pub fn user(&self, place: usize) -> (f64, f64, f64) {
+        let width = (self.panel.0 - 2.0 * EDGE) / MOST_USERS as f64;
+        (EDGE + place as f64 * width, USERS, width)
+    }
+
+    /// Which of so many names is at this point.
+    pub fn user_at(&self, (x, y): (f64, f64), users: usize) -> Option<usize> {
+        (0..users.min(MOST_USERS)).find(|place| {
+            let (left, middle, width) = self.user(*place);
+            (left - 6.0..left + width - 6.0).contains(&x) && (y - middle).abs() <= 13.0
+        })
     }
 
     /// Top of the footer's text.

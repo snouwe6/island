@@ -37,6 +37,10 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
         "notifications",
         "open (the list), clear, close (the one that shows), press NUMBER BUTTON, quiet on, off or MINUTES; nothing says how many there are",
     ),
+    (
+        "watched",
+        "say which programs use the microphone or a camera, or see the screen; go NAME: to its window",
+    ),
     ("page", "open the panel with: programs, wifi, bluetooth or messages"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
@@ -115,6 +119,7 @@ impl App {
             }
             "finger" => self.finger(rest),
             "touch" => self.pretend_touch(rest),
+            "watched" => return self.call_watched(rest),
             "state" => return Ok(self.state()),
             "help" => {
                 let lines: Vec<String> = FUNCTIONS.iter().map(|(n, what)| format!("{n:10} {what}")).collect();
@@ -176,7 +181,7 @@ impl App {
             "tint": self.tinted,
             "accent": self.theme.accent,
             "pictures": !self.icons_are_coming(),
-            "width": self.shape.width.round(),
+            "width": (self.shape.width + self.marks_width()).round(),
             "height": self.shape.height.round(),
             "message": self.messages.shown().map(Kind::name),
             "volume": self.level(Kind::Volume).map(|l| (l.0 * 100.0).round()),
@@ -195,6 +200,8 @@ impl App {
             })),
             "cover": self.music.covers.as_ref().is_some_and(|c| c.now.is_some()),
             "bars": self.music.is_listening().then_some(self.music.levels),
+            // The kinds, not the programs: scripts may write this down.
+            "watched": self.users.iter().map(|u| u.kind.name()).collect::<Vec<_>>(),
             "notifications": self.notices_state(),
             "drawn": self.frames.drawn,
             "frames": self.frames.shown,

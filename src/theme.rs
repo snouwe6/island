@@ -26,6 +26,8 @@ pub struct Theme {
     pub on_accent: Rgb,
     /// Something went wrong.
     pub alarm: Rgb,
+    /// The marks for the microphone, a camera and the screen. They mean the same with every wallpaper.
+    pub marks: [Rgb; 3],
 }
 
 /// "#rrggbb" to a colour. Longer ones ("#rrggbbaa") lose their end.
@@ -116,6 +118,7 @@ impl Theme {
             accent,
             on_accent: text_on(accent),
             alarm: readable([255, 106, 106], background, 4.5),
+            marks: [[255, 159, 10], [48, 209, 88], [191, 90, 242]].map(|c| readable(c, background, 3.0)),
         }
     }
 }

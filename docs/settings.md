@@ -192,6 +192,23 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 - `muted = ["Spotify"]` sends a program's messages straight to the list, by the name it gives itself.
 - The list has the last 100 messages, in memory only. Nothing of them is written to the disk, and a restart forgets them.
 
+## Who listens, who watches
+
+While a program uses the microphone or a camera, or gets to see the screen, the island shows it, whatever else it is doing. Over a fullscreen window only the marks are there, and clicks go through them.
+
+| Mark | Meaning |
+|---|---|
+| orange microphone | something listens to the microphone |
+| green camera | something has a camera open |
+| purple screen with an arrow | the screen, or a part of it, is being shared |
+
+- The open panel names the programs under the time. A click goes to the program's window, where you can stop it. With more than three, the last one says how many others there are.
+- `island msg watched` says it in words, `island msg watched go NAME` goes to the window.
+- `camera = false` under `[watched]` leaves a kind out, `ignore = ["Sound recorder"]` a program.
+- Recording what the speakers play does not count, and neither does a call that has paused.
+
+**What it cannot see.** Programs that copy the screen without asking for a share: `wf-recorder`, `grim`, Sunshine with `capture = wlr`. Only the window manager knows of those, and Umbriel does not tell. Also not a camera opened by a program of another user, and not what a program does with a recording. No mark means that nobody uses the ordinary ways, not that nobody can.
+
 ## A finger on the screen
 
 | To | Do |
@@ -201,6 +218,7 @@ What other programs have to say grows out of the clock, one at a time, and goes 
 | go through the programs | move the list. A flick lets it glide, a touch stops it |
 | start one | tap it. Slide away before lifting, and nothing starts |
 | go to the program that plays | tap the cover or the song's name |
+| go to the program that listens or watches | tap its name under the time |
 | set the volume, the brightness, or where the song is | hold the bar and move |
 | hear another song | sideways over the clock or the player |
 | put a notification away | push it up or sideways. It folds under your finger; a short push lets it come back |

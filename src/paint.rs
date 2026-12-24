@@ -123,6 +123,33 @@ impl Canvas<'_> {
         }
         self.line(b, 1.4 * u, c, a);
     }
+    /// A microphone, `size` high, around its middle.
+    pub fn microphone(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.body(x - 2.7 * u, middle - 7.5 * u, 5.4 * u, 9.6 * u, 2.7 * u, c, a);
+        let at = |dx: f64, dy: f64| ((x + dx * u) as f32, (middle + dy * u) as f32);
+        let mut b = PathBuilder::new();
+        let (start, low, low_too, end) = (at(-5.2, -0.6), at(-5.2, 6.4), at(5.2, 6.4), at(5.2, -0.6));
+        b.move_to(start.0, start.1);
+        b.cubic_to(low.0, low.1, low_too.0, low_too.1, end.0, end.1);
+        let (from, to) = (at(0.0, 4.8), at(0.0, 7.4));
+        b.move_to(from.0, from.1);
+        b.line_to(to.0, to.1);
+        self.line(b, 1.5 * u, c, a);
+    }
+    /// A film camera, seen from the side.
+    pub fn camera(&mut self, x: f64, middle: f64, size: f64, c: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.body(x - 7.8 * u, middle - 5.0 * u, 10.4 * u, 10.0 * u, 2.6 * u, c, a);
+        self.corners(x, middle, u, &[(3.8, -1.2), (7.8, -4.2), (7.8, 4.2), (3.8, 1.2)], c, a);
+    }
+    /// A screen with an arrow that leaves it.
+    pub fn shared_screen(&mut self, x: f64, middle: f64, size: f64, c: Rgb, back: Rgb, a: f64) {
+        let u = size / 16.0;
+        self.body(x - 7.8 * u, middle - 6.0 * u, 15.6 * u, 12.0 * u, 2.8 * u, c, a);
+        let arrow = [(-1.0, 3.6), (-1.0, 0.2), (-3.6, 0.2), (0.0, -3.8), (3.6, 0.2), (1.0, 0.2), (1.0, 3.6)];
+        self.corners(x, middle, u, &arrow, back, a);
+    }
     /// A bell, `size` high, around its middle. With a line through it while it must not ring.
     pub fn bell(&mut self, x: f64, middle: f64, size: f64, quiet: bool, c: Rgb, a: f64) {
         let u = size / 16.0;

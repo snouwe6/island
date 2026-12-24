@@ -14,6 +14,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
  music players ────────────── players.rs ─┤
  notifications ────────────── post.rs ────┤
  the sound itself ─────────── bars.rs ────┤
+ microphone, camera, screen ─ watched.rs ─┤
  settings, wallpaper ──────── watch.rs ───┘               where                      screen reads
 ```
 
@@ -43,6 +44,9 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `post.rs` | The notification server on the bus, on a thread of its own: reads messages from strangers, with limits on everything |
 | `card.rs` | One notification: its texts cut, its places, and how it is drawn |
 | `notices.rs` | Notifications on the island: showing them, clicks and fingers, the list, Do not disturb |
+| `watched.rs` | Who uses the microphone or a camera, or sees the screen, on a thread of its own. What must not count |
+| `pipewire.rs` | The small part of PipeWire's protocol that says who gets pictures |
+| `users.rs` | What the island does with them: marks, names, the way to their windows |
 | `page.rs` | The pages of the panel: which rows there are, what they do, and the field for a password |
 | `whose.rs` | Which window belongs to a program known only from the bus: by its process and its parents, else by name |
 | `radios.rs` | Network and Bluetooth: hearing both, and their functions |

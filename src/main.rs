@@ -28,6 +28,7 @@ mod notices;
 mod page;
 mod paint;
 mod picker;
+mod pipewire;
 mod players;
 mod post;
 mod pull;
@@ -40,8 +41,10 @@ mod text;
 mod theme;
 mod touch;
 mod umbriel;
+mod users;
 mod view;
 mod watch;
+mod watched;
 mod wayland;
 mod whose;
 
@@ -231,6 +234,7 @@ fn wait_and_act(
             network,
             bluetooth,
             app.notices.fd(),
+            app.watched.as_ref().map_or(-1, |w| w.fd()),
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -298,6 +302,9 @@ fn wait_and_act(
         }
         if has(12) {
             app.hear_bluetooth();
+        }
+        if has(14) {
+            app.see_who_watches();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

@@ -26,6 +26,7 @@ pub struct Config {
     pub messages: Messages,
     pub music: Music,
     pub notifications: Notifications,
+    pub watched: Watched,
     pub behaviour: Behaviour,
     pub font: Font,
 }
@@ -226,6 +227,22 @@ pub struct Notifications {
     pub pause: f64,
     pub dot: bool,
     pub muted: Vec<String>,
+}
+
+/// The marks while something listens or watches.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Watched {
+    pub microphone: bool,
+    pub camera: bool,
+    pub screen: bool,
+    pub ignore: Vec<String>,
+}
+
+impl Default for Watched {
+    fn default() -> Self {
+        Watched { microphone: true, camera: true, screen: true, ignore: vec![] }
+    }
 }
 
 impl Default for Notifications {

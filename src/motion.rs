@@ -57,6 +57,8 @@ pub struct Motion {
     pub level: Spring,
     /// 0 is only the clock, 1 has room for a cover and bars beside it.
     pub music: Spring,
+    /// How many marks have room at the right end: who listens, who watches.
+    pub marks: Spring,
     /// The cover's size: a new one springs to 1.
     pub cover: Spring,
     /// The pressed button of the player gives way.
@@ -84,13 +86,14 @@ impl Motion {
             tall: Spring::new(0.0, 0.2),
             level: Spring::new(0.0, 0.001),
             music: Spring::new(0.0, 0.002),
+            marks: Spring::new(0.0, 0.01),
             cover: Spring::new(1.0, 0.004),
             press: Spring::new(0.0, 0.004),
         }
     }
 
     // A new spring has to be added to both lists below; `all` keeps them the same length.
-    fn all(&self) -> [&Spring; 19] {
+    fn all(&self) -> [&Spring; 20] {
         [
             &self.open,
             &self.x,
@@ -109,13 +112,14 @@ impl Motion {
             &self.tall,
             &self.level,
             &self.music,
+            &self.marks,
             &self.cover,
             &self.press,
         ]
     }
 
     pub fn tick(&mut self, now: f64) {
-        let all: [&mut Spring; 19] = [
+        let all: [&mut Spring; 20] = [
             &mut self.open,
             &mut self.x,
             &mut self.y,
@@ -133,6 +137,7 @@ impl Motion {
             &mut self.tall,
             &mut self.level,
             &mut self.music,
+            &mut self.marks,
             &mut self.cover,
             &mut self.press,
         ];

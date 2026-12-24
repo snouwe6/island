@@ -78,6 +78,12 @@ pause = 1                # they wait until you have not typed or moved the point
 dot = true               # a small dot beside the time while something came that you could not see yet
 muted = []               # programs whose messages only go to the list, for example ["Spotify"]
 
+[watched]                # marks that always show, also over fullscreen, while a program
+microphone = true        # listens to the microphone,
+camera = true            # has a camera open,
+screen = true            # or gets to see the screen
+ignore = []              # programs that may do so unseen; `island msg watched` says how they are called
+
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
                          # or "last": the one you chose last in the panel

@@ -13,7 +13,9 @@ use crate::clock::Now;
 use crate::config::{Place, Shown};
 use crate::cover::Cover;
 use crate::icons::{Icon, Icons};
-use crate::layout::{Bar, COVER, EDGE, FIELD, GAP, Layout, MUSIC, PAGE, PLAYER_HEIGHT, Switch, Touch};
+use crate::layout::{
+    Bar, COVER, EDGE, FIELD, GAP, Layout, MOST_USERS, MUSIC, PAGE, PLAYER_HEIGHT, Switch, Touch,
+};
 use crate::message::{Kind, Tone};
 use crate::motion::{Motion, music_room};
 use crate::page::{Act, Page, Row, Sign};
@@ -22,6 +24,7 @@ use crate::picker::Picker;
 use crate::players::Player;
 use crate::text::{Figures, Words};
 use crate::theme::{Rgb, Theme, blend, text_on};
+use crate::watched::{self, Use};
 
 /// Everything there is to see.
 pub struct View<'a> {
@@ -65,6 +68,9 @@ pub struct View<'a> {
     /// This notification is pushed this far aside.
     pub slide: Option<(u32, f64)>,
     pub music: Option<Song<'a>>,
+    /// Who listens and who watches, and the marks for it.
+    pub users: &'a [Use],
+    pub marks: &'a [watched::Kind],
     /// The battery on the open panel. None: there is none, or it is not wanted.
     pub power: Option<(f64, Tone)>,
 }
@@ -98,6 +104,14 @@ pub struct Shape {
     pub height: f64,
 }
 
+impl Shape {
+    /// The part of it that the marks leave to everything else.
+    pub fn without_marks(self, m: &Motion) -> Shape {
+        let room = Layout::marks_room(m.marks.value) * (1.0 - m.open.value.clamp(0.0, 1.0));
+        Shape { width: self.width - room, ..self }
+    }
+}
+
 /// Size of an icon in the list and in the grid.
 pub fn icon_size(grid: bool, names: bool) -> f64 {
     match (grid, names) {
@@ -116,6 +130,9 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     let corner = mix(mix(v.layout.clock.1 / 2.0, card::CORNER, notice), v.layout.corner, k);
     c.body(s.x, s.y, s.width, s.height, corner, v.theme.line, 1.0);
     c.body(s.x + 1.0, s.y + 1.0, s.width - 2.0, s.height - 2.0, corner - 1.0, v.theme.background, 1.0);
+    // The marks have their own end of the island, so nothing below can ever cover them.
+    marks(c, v, s, k);
+    let s = s.without_marks(v.motion);
 
     // How far the clock has widened under the pointer, 0 to 1.
     let message = v.motion.message.value.clamp(0.0, 1.0);
@@ -202,6 +219,44 @@ pub fn draw(c: &mut Canvas, words: Option<&mut Words>, v: &View, s: Shape) {
     }
     // Last, because the cover lies on the player.
     music(c, v, whole, k);
+}
+
+/// One mark, `size` high, around its middle. Shapes and colours differ, for those who see few colours.
+fn mark(c: &mut Canvas, theme: &Theme, kind: watched::Kind, (x, y): (f64, f64), size: f64, alpha: f64) {
+    let ink = theme.marks[kind as usize];
+    match kind {
+        watched::Kind::Microphone => c.microphone(x, y, size, ink, alpha),
+        watched::Kind::Camera => c.camera(x, y, size, ink, alpha),
+        watched::Kind::Screen => c.shared_screen(x, y, size, ink, theme.background, alpha),
+    }
+}
+
+/// The marks travel from the end of the clock to the names on the panel, and never fade.
+fn marks(c: &mut Canvas, v: &View, s: Shape, k: f64) {
+    let bar = s.height.min(v.layout.clock.1 + v.motion.swell.value.max(0.0));
+    // Beside a notification they stand on its first line.
+    let notice = v.motion.notice.value.clamp(0.0, 1.0);
+    let middle = v.card.map_or(bar / 2.0, |card| mix(bar / 2.0, card.first_line(), notice));
+    for (place, kind) in v.marks.iter().enumerate() {
+        let from = (s.x + s.width - Layout::mark(place, v.marks.len()), s.y + middle);
+        let (left, middle, _) = v.layout.user(place);
+        let to = (s.x + left + 7.0, s.y + middle);
+        mark(c, v.theme, *kind, (mix(from.0, to.0, k), mix(from.1, to.1, k)), mix(12.0, 14.0, k), 1.0);
+    }
+}
+
+/// Over a fullscreen window: the marks alone, as small as can be.
+pub fn only_marks(c: &mut Canvas, theme: &Theme, kinds: &[watched::Kind], s: Shape) {
+    if kinds.is_empty() {
+        return;
+    }
+    let (width, height) = (Layout::marks_room(kinds.len() as f64) + 4.0, 20.0);
+    let left = s.x + (s.width - width) / 2.0;
+    c.body(left, s.y, width, height, height / 2.0, theme.background, 1.0);
+    for (place, kind) in kinds.iter().enumerate() {
+        let x = left + width - Layout::mark(place, kinds.len()) + 4.0;
+        mark(c, theme, *kind, (x, s.y + height / 2.0), 12.0, 1.0);
+    }
 }
 
 /// 3:07, or 1:02:09.
@@ -299,7 +354,7 @@ fn clock(c: &mut Canvas, v: &View, s: Shape, k: f64, widened: f64, faded: f64) {
     let (hour, minute) = (v.now.hour, v.now.minute);
     let place = |width: f64, height: f64| {
         let closed = mix((s.width - width) / 2.0, 16.0, widened);
-        (s.x + mix(closed, EDGE, k), s.y + mix((bar - height) / 2.0, 30.0, k))
+        (s.x + mix(closed, EDGE, k), s.y + mix((bar - height) / 2.0, 30.0 - v.layout.lift, k))
     };
     match v.figures {
         Some(figures) => {
@@ -440,6 +495,7 @@ impl Panel<'_, '_> {
         } else {
             self.list();
         }
+        self.users();
         self.field(); // after the programs, which go under it when a finger moves them
         if self.v.picker.found.is_empty() && !self.v.picker.query.is_empty() {
             let (_, y) = self.v.picker.places.corner(0.0, 0.0);
@@ -467,6 +523,7 @@ impl Panel<'_, '_> {
 
     fn header(&mut self) {
         let (now, theme) = (self.v.now, self.v.theme);
+        let (first, second) = (27.0 - self.v.layout.lift, 47.0 - self.v.layout.lift);
         if let Some(bell) = self.v.bell {
             let (x, middle) = self.v.layout.bell();
             let ink = if self.v.page == Page::Messages { theme.accent } else { theme.dim };
@@ -478,8 +535,8 @@ impl Panel<'_, '_> {
             }
         }
         let Some((full, tone)) = self.v.power else {
-            self.text_right(now.day, EDGE, 27.0, 15.0, theme.ink);
-            return self.text_right(&now.date, EDGE, 47.0, 13.0, theme.dim);
+            self.text_right(now.day, EDGE, first, 15.0, theme.ink);
+            return self.text_right(&now.date, EDGE, second, 13.0, theme.dim);
         };
         let (inside, ink) = match tone {
             Tone::Low => (theme.alarm, theme.alarm),
@@ -487,11 +544,28 @@ impl Panel<'_, '_> {
             _ => (theme.ink, theme.ink),
         };
         let number = format!("{:.0}%", full * 100.0);
-        self.text_right(&number, EDGE + SYMBOL + 6.0, 27.0, 13.0, ink);
-        let (x, middle) = (self.right - EDGE - SYMBOL, self.y + 36.0);
+        self.text_right(&number, EDGE + SYMBOL + 6.0, first, 13.0, ink);
+        let (x, middle) = (self.right - EDGE - SYMBOL, self.y + first + 9.0);
         let bolt = tone == Tone::Plugged;
         self.c.battery(x, middle, full, bolt, ink, inside, theme.background, self.alpha);
-        self.text_right(&now.short_date(), EDGE, 47.0, 13.0, theme.dim);
+        self.text_right(&now.short_date(), EDGE, second, 13.0, theme.dim);
+    }
+
+    /// The names beside the marks. One program can use several things, and several programs the same.
+    fn users(&mut self) {
+        let users = self.v.users;
+        for (place, user) in users.iter().take(MOST_USERS).enumerate() {
+            let (left, middle, width) = self.v.layout.user(place);
+            if place >= self.v.marks.len() {
+                let at = (self.x + left + 7.0, self.y + middle);
+                mark(self.c, self.v.theme, user.kind, at, 14.0, self.alpha);
+            }
+            let more = users.len() - MOST_USERS.min(users.len());
+            let more = if more > 0 && place == MOST_USERS - 1 { format!(" +{more}") } else { String::new() };
+            let room = width - 34.0 - self.words.width(&more, 13.0, self.c.scale);
+            let name = self.words.shorten(&user.name, 13.0, room, self.c.scale);
+            self.text(&format!("{name}{more}"), left + 20.0, middle - 9.0, 13.0, self.v.theme.ink);
+        }
     }
 
     fn field(&mut self) {

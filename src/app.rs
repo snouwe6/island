@@ -33,6 +33,7 @@ use crate::theme::Theme;
 use crate::touch::Touch;
 use crate::umbriel::{self, News, Screen, Umbriel};
 use crate::view::{self, Shape, Song, View};
+use crate::watched::{self, Use, Watched};
 use crate::wayland::Input;
 use crate::{apps, font};
 
@@ -103,6 +104,11 @@ pub struct App {
     // Volume, brightness and battery, and showing them. `levels.rs` has what they do.
     pub messages: Messages,
     pub sound: Option<Sound>,
+    /// Tells who uses the microphone, a camera, or sees the screen.
+    pub watched: Option<Watched>,
+    /// Those it shows: first one for each kind, in the order of the marks.
+    pub users: Vec<Use>,
+    pub marks: Vec<watched::Kind>,
     pub loudness: Option<Loudness>,
     /// Until then the volume of a new output may change by itself.
     pub sound_settles: f64,
@@ -187,6 +193,9 @@ impl App {
             sound: Sound::start().inspect_err(|e| eprintln!("island: no volume: {e}")).ok(),
             loudness: None,
             sound_settles: 0.0,
+            watched: Watched::start().inspect_err(|e| eprintln!("island: cannot see who watches: {e}")).ok(),
+            users: vec![],
+            marks: vec![],
             light: None,
             brightness: Brightness::start(),
             battery: Battery::start(),
@@ -290,6 +299,7 @@ impl App {
             self.messages.expires(f64::MAX);
             self.end_message();
         }
+        self.see_who_watches();
         if old.font != self.config.font {
             self.words = font::load(&self.config.font.file);
             self.figures = self.words.as_mut().map(|w| w.figures());
@@ -579,6 +589,7 @@ impl App {
             || self.pointed_app().is_some()
             || self.layout.switch_at(at).is_some()
             || self.shows_bell() && self.layout.is_bell(at)
+            || self.layout.user_at(at, self.users.len()).is_some()
             || self.player_at(at).is_some()
         {
             Cursor::Pointer
@@ -602,6 +613,11 @@ impl App {
         } else if self.shows_bell() && self.layout.is_bell(self.pointer()) {
             let there = self.page == Page::Messages;
             self.turn_to(if there { Page::Programs } else { Page::Messages });
+        } else if let Some(n) = self.layout.user_at(self.pointer(), self.users.len()) {
+            let user = self.users[n].clone();
+            if let Err(problem) = self.go_to_user(&user) {
+                self.trouble = Some(problem);
+            }
         } else if let Some(n) = self.pointed_app() {
             self.forget_password(); // a row was meant, not the field
             self.choose(n as isize - self.picker.chosen as isize);
@@ -918,7 +934,7 @@ impl App {
         self.motion.tick(now);
         let shape = self.place_sheet();
         let moving = self.motion.is_moving();
-        self.shape = shape;
+        self.shape = shape.without_marks(&self.motion);
         let hidden = self.is_hidden();
         let area = (!hidden).then_some(shape);
         self.main.accept_input(&self.tools, &self.qh, area);
@@ -957,6 +973,8 @@ impl App {
             pictures: &self.notices.small,
             slide: self.notices.slide,
             message: self.messages.last().and_then(|kind| Some((kind, self.level(kind)?))),
+            users: &self.users,
+            marks: &self.marks,
             power: self.level(Kind::Battery).filter(|_| self.config.panel.battery),
         };
         let words = &mut self.words;
@@ -964,7 +982,9 @@ impl App {
             words.sweep();
         }
         let shown = self.main.show(&self.tools, &self.qh, moving, |c| {
-            if !hidden {
+            if hidden {
+                view::only_marks(c, view.theme, view.marks, shape);
+            } else {
                 view::draw(c, words.as_mut(), &view, shape);
             }
         });
@@ -999,7 +1019,9 @@ impl App {
         let height = mix(self.layout.clock.1, self.layout.message.1, message);
         let notice = m.notice.value.max(0.0);
         let (width, height) = (mix(width, card::WIDTH, notice), mix(height, m.tall.value, notice));
-        let clock = (width + hurry + swell * 1.6, height - hurry * 0.16 + swell);
+        let marks = Layout::marks_room(m.marks.value);
+        self.layout.make_room_for(m.marks.value);
+        let clock = (width + marks + hurry + swell * 1.6, height - hurry * 0.16 + swell);
         let width = mix(clock.0, self.layout.panel.0, open).max(24.0);
         let height = mix(clock.1, self.layout.panel.1, open).max(16.0);
         let hanging = m.x.value - width / 2.0;

@@ -171,6 +171,21 @@ While something plays, a small cover and four moving bars stand beside the time.
 
 There is no keyboard on the screen yet, so searching needs a real one.
 
+## Network and Bluetooth
+
+So far these are functions only; pages on the panel come next.
+
+```sh
+island msg wifi                     # how it is, and what is in range
+island msg wifi look                # keep looking around; "look off" ends that
+island msg wifi join Cafe One
+island msg wifi password            # asks for it, and passes it on to NetworkManager
+island msg bluetooth look
+island msg bluetooth connect Headset    # a new one is paired first; answer with yes or no
+```
+
+They need NetworkManager and BlueZ. A password is never written down by the island, and never part of a command, which others on the computer could read.
+
 ## Springs
 
 Everything that moves is a spring, written as `[damping, stiffness]`:

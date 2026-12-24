@@ -81,6 +81,20 @@ def start_bus():
     return server
 
 
+def start_system_bus():
+    """A system bus of its own. The real one has the real radios: no test may reach it."""
+    path = os.environ["XDG_RUNTIME_DIR"] + "/system"
+    server = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--address=unix:path=" + path],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(server.kill)
+    os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = "unix:path=" + path
+    for _ in range(60):
+        if os.path.exists(path):
+            break
+        time.sleep(0.05)
+    return server
+
+
 class StandIn:
     """A music player that plays nothing: `player.py`. It writes down what it is told."""
 

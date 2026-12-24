@@ -20,6 +20,7 @@ use crate::music::Music;
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
 use crate::pull::{Pull, Verdict};
+use crate::radios::Radios;
 use crate::seat::{fall, panel_left, seat};
 use crate::sheet::{Sheet, Tools};
 use crate::sound::{Loudness, Sound};
@@ -113,6 +114,7 @@ pub struct App {
 
     /// What plays, and showing it. `music.rs` has what it does.
     pub music: Music,
+    pub radios: Radios,
 
     // Where it is.
     pub place: Place,
@@ -182,6 +184,7 @@ impl App {
             warned: None,
             dragged: None,
             music: Music::default(),
+            radios: Radios::default(),
             place: Place::Follow,
             visit: None,
             hidden: false,

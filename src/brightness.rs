@@ -17,6 +17,8 @@ use std::{env, thread};
 use rustbus::connection::Timeout;
 use rustbus::{MessageBuilder, RpcConn};
 
+use crate::bus;
+
 /// Never darker than this: with a black screen nobody finds the way back.
 const DARKEST: f64 = 0.01;
 /// How long logind may take.
@@ -148,7 +150,7 @@ fn ask_logind(bus: &mut Option<RpcConn>, folder: &Path, value: u32) -> Result<()
     let patience = Timeout::Duration(PATIENCE);
     let bus = match bus {
         Some(bus) => bus,
-        None => bus.insert(RpcConn::system_conn(patience).map_err(|e| e.to_string())?),
+        None => bus.insert(bus::system().map_err(|e| e.to_string())?),
     };
     let mut call = MessageBuilder::new()
         .call("SetBrightness")

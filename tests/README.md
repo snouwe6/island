@@ -20,6 +20,8 @@ The rest is tested like a person would use it: `tests/run` starts a hidden Umbri
 | `levels.py` | volume and brightness: from outside, by function, click, drag and scroll, another output, no sound server, as a card. It has a sound server and a backlight of its own |
 | `music.py` | music: cover and bars, two players, late and wrong reports, swipes, the player on the panel, settings. The player (`player.py`), the sound and the cover are its own |
 | `finger.py` | a finger on the touchscreen: tap, pull and push, the list, bars, songs, taken away by the compositor |
+| `network.py` | Wi-Fi: rows, twins, joining, a wrong password, scanning only while somebody looks. python-dbusmock plays NetworkManager |
+| `bluetooth.py` | Bluetooth: pairing with yes and no, trust, reasons, a stranger's question. `devices.py` plays BlueZ |
 | `again.py` | typing still works after the island restarts |
 
 One test, or your own command, in the hidden screen:

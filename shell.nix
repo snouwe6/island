@@ -5,6 +5,6 @@ pkgs.mkShell {
     cargo rustc clippy rustfmt gcc pkg-config
     libxkbcommon libinput udev
     # for the tests on a hidden screen, see tests/README.md
-    (python3.withPackages (p: [ p.dbus-fast ])) dbus grim wtype wlrctl pulseaudio alacritty
+    (python3.withPackages (p: [ p.dbus-fast p.python-dbusmock p.dbus-python ])) dbus grim wtype wlrctl pulseaudio alacritty
   ];
 }

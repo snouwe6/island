@@ -411,6 +411,7 @@ dependencies = [
  "image",
  "input",
  "libc",
+ "nix",
  "pulseaudio",
  "resvg",
  "rustbus",

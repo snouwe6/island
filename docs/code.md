@@ -38,6 +38,10 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 | `players.rs` | Hears the players and tells them what to do, on a thread of its own. Which one is shown, and which reports to believe |
 | `cover.rs` | Fetches the cover and makes it small, on a thread |
 | `bars.rs` | Listens to the output and turns the sound into four numbers, only while they can be seen |
+| `radios.rs` | Network and Bluetooth: their functions. Pages on the panel come next |
+| `network.rs` | Talks with NetworkManager, on a thread: what is in range, joining, wrong passwords |
+| `bluetooth.rs` | Talks with BlueZ, on a thread: devices, pairing with a number to compare |
+| `bus.rs` | What those two share: the system's bus, plain values, a thread that tells only what changed |
 | `picker.rs` | Search and choice |
 | `apps.rs` | Finds programs, and ranks them for a search |
 | `icons.rs` | Finds, draws, tints and keeps icons |
@@ -67,6 +71,7 @@ Plain Rust, no framework. `main.rs` waits until something happens, `app.rs` chan
 - **Never wait.** Icons are drawn on a thread of their own, and Umbriel gets at most a fifth of a second to answer. Anything slow belongs on a thread too.
 - **Old news.** After the island sets a volume, the server may still tell about the one before. `Sound::read` and `Brightness::read` say nothing until their last wish is done, or the bar would jump back. Music players are worse: they answer late and announce half a song. `Known::learn` in `players.rs` holds all the rules for that, each with a test.
 - **A cover's address is a stranger's.** Any web page can name one. `cover.rs` only fetches over https, only from the open internet and never from this computer or the home network, with limits on size and time.
+- **Saying no over D-Bus.** rustbus 0.19 cannot send errors: they arrive as a yes. `Bus::refuse` writes them itself. It also ignores `DBUS_SYSTEM_BUS_ADDRESS`; always connect with `bus::system`, or a test reaches the real radios.
 - **Memory.** Limits are in [design.md](design.md). The tests measure it.
 
 ## How to

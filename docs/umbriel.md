@@ -30,6 +30,15 @@ Volume and brightness, also while the screen is locked:
 "XF86AudioRaiseVolume" = { action = "spawn /path/to/island/target/release/island msg volume up", allow_when_locked = true }
 ```
 
+Music. Bind both of the first two: many headsets send `Pause` and not `Play`.
+
+```toml
+"XF86AudioPlay" = { action = "spawn /path/to/island/target/release/island msg music toggle", allow_when_locked = true, repeat = false }
+"XF86AudioPause" = { action = "spawn /path/to/island/target/release/island msg music toggle", allow_when_locked = true, repeat = false }
+"XF86AudioNext" = { action = "spawn /path/to/island/target/release/island msg music next", allow_when_locked = true, repeat = false }
+"XF86AudioPrev" = { action = "spawn /path/to/island/target/release/island msg music previous", allow_when_locked = true, repeat = false }
+```
+
 `island msg help` lists the functions. They answer `ok`, or `error:` with a reason and exit code 2. Exit code 1 means the island is not running.
 
 `island msg state` answers in JSON, for scripts and other bars.

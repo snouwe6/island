@@ -28,6 +28,8 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("brightness", "up, down or a number, like volume"),
     ("battery", "show how full it is, and whether the charger is in"),
     ("music", "toggle, play, pause, next, previous, jump SECONDS (or +10, -10); nothing says what plays"),
+    ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
+    ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
     ("reload", "read the settings and colours again, and look at the battery"),
     ("state", "say how it is, for scripts"),
     ("touch", "pretend a finger on the touchscreen, for tests: d X Y SECONDS, m X Y SECONDS, u SECONDS, c"),
@@ -80,6 +82,8 @@ impl App {
             "brightness" => return self.call_level(Kind::Brightness, rest),
             "battery" => return self.call_battery(),
             "music" => return self.call_music(rest),
+            "wifi" => return self.call_wifi(rest),
+            "bluetooth" => return self.call_bluetooth(rest),
             "reload" => {
                 if let Some(battery) = &self.battery {
                     battery.look();
@@ -191,10 +195,17 @@ pub fn listen() -> std::io::Result<UnixListener> {
 
 /// `island msg …`: pass the words to the running island and print its answer.
 pub fn message(words: &[String]) -> ! {
+    let mut line = words.join(" ");
+    // Not as a word of the command: everybody on the computer can read those.
+    if line == "wifi password" {
+        let mut password = String::new();
+        let _ = std::io::stdin().read_line(&mut password);
+        line = format!("{line} {}", password.trim_end_matches(['\n', '\r']));
+    }
     let ask = || -> std::io::Result<String> {
         let mut stream = UnixStream::connect(socket())?;
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.write_all(format!("{}\n", words.join(" ")).as_bytes())?;
+        stream.write_all(format!("{line}\n").as_bytes())?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer)?;
         Ok(answer)

@@ -6,7 +6,9 @@ mod app;
 mod apps;
 mod bars;
 mod battery;
+mod bluetooth;
 mod brightness;
+mod bus;
 mod clock;
 mod config;
 mod control;
@@ -19,10 +21,12 @@ mod levels;
 mod message;
 mod motion;
 mod music;
+mod network;
 mod paint;
 mod picker;
 mod players;
 mod pull;
+mod radios;
 mod seat;
 mod sheet;
 mod sound;
@@ -181,6 +185,7 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         }
         let Some(screen) = queue.prepare_read() else { continue };
         let [players, cover, bars] = app.music.fds();
+        let [network, bluetooth] = app.radios.fds();
         let sources = [
             screen.connection_fd().as_raw_fd(),
             app.umbriel.fd().unwrap_or(-1),
@@ -193,6 +198,8 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
             players,
             cover,
             bars,
+            network,
+            bluetooth,
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -244,6 +251,12 @@ fn wait_and_act(app: &mut App, queue: &mut EventQueue<App>, listener: &std::os::
         }
         if has(10) {
             app.move_bars();
+        }
+        if has(11) {
+            app.hear_network();
+        }
+        if has(12) {
+            app.hear_bluetooth();
         }
         for i in (0..callers.len()).rev().filter(|i| has(known + i)) {
             answer(app, callers.swap_remove(i));

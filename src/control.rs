@@ -33,6 +33,10 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
         "music",
         "toggle, play, pause, next, previous, jump SECONDS (or +10, -10), open (its program); nothing says what plays",
     ),
+    (
+        "notifications",
+        "clear, close (the one that shows), press NUMBER BUTTON; nothing says how many there are",
+    ),
     ("page", "open the panel with: programs, wifi or bluetooth"),
     ("wifi", "on, off, look, join NAME, password (it asks for it), leave; nothing says how it is"),
     ("bluetooth", "on, off, look, connect NAME, disconnect NAME, yes, no; nothing says how it is"),
@@ -88,6 +92,7 @@ impl App {
             "brightness" => return self.call_level(Kind::Brightness, rest),
             "battery" => return self.call_battery(),
             "music" => return self.call_music(rest),
+            "notifications" => return self.call_notices(rest),
             "page" => {
                 let page = match rest {
                     "programs" => Page::Programs,
@@ -189,6 +194,7 @@ impl App {
             })),
             "cover": self.music.covers.as_ref().is_some_and(|c| c.now.is_some()),
             "bars": self.music.is_listening().then_some(self.music.levels),
+            "notifications": self.notices_state(),
             "drawn": self.frames.drawn,
             "frames": self.frames.shown,
             "late": self.frames.late,

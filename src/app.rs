@@ -17,6 +17,7 @@ use crate::layout::{Layout, MUSIC, Switch};
 use crate::message::{Kind, Messages};
 use crate::motion::{Feels, Motion, music_room};
 use crate::music::Music;
+use crate::notices::Notices;
 use crate::page::{Asking, Page, Row};
 use crate::paint::mix;
 use crate::picker::{Picker, steps};
@@ -116,6 +117,8 @@ pub struct App {
     /// What plays, and showing it. `music.rs` has what it does.
     pub music: Music,
     pub radios: Radios,
+    /// What other programs have to say. `notices.rs` has what it does.
+    pub notices: Notices,
     /// What the panel shows, and its rows if those are not programs.
     pub page: Page,
     pub rows: Vec<Row>,
@@ -191,6 +194,7 @@ impl App {
             dragged: None,
             music: Music::default(),
             radios: Radios::default(),
+            notices: Notices::new(),
             page: Page::Programs,
             rows: vec![],
             asking: None,
@@ -225,6 +229,7 @@ impl App {
         app.light = app.brightness.as_ref().and_then(|b| b.read());
         app.apply_choices();
         app.set_up_music();
+        app.set_up_notices();
         app
     }
 
@@ -300,6 +305,7 @@ impl App {
         if old.music != self.config.music {
             self.set_up_music();
         }
+        self.set_up_notices();
         self.reload_theme();
         self.move_to_seat();
         self.fetch_icons();
@@ -1024,6 +1030,7 @@ impl App {
         }
         next = next.min(self.messages.next());
         next = next.min(self.music_alarm(now));
+        next = next.min(self.notice_alarm(now));
 
         if let Some(push) = &self.push {
             if now >= push.until {

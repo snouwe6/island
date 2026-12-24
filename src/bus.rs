@@ -190,14 +190,7 @@ impl Bus {
 
     /// Say no to a question, with the name of an error.
     pub fn refuse(&mut self, question: &DynamicHeader, name: &str) -> Result<(), Problem> {
-        let (Some(to), Some(number)) = (&question.sender, question.serial) else { return Ok(()) };
-        let serial = self.connection.alloc_serial();
-        let bytes = error_bytes(serial, number, to, name);
-        // Everything before it has been written completely, so this goes in between two messages.
-        let fd = self.connection.conn().as_raw_fd();
-        // SAFETY: the bytes outlive the call.
-        let sent = unsafe { libc::send(fd, bytes.as_ptr().cast(), bytes.len(), libc::MSG_NOSIGNAL) };
-        if sent == bytes.len() as isize { Ok(()) } else { Err(io::Error::last_os_error().into()) }
+        refuse(&mut self.connection, question, name)
     }
 
     /// Yes, or thank you.
@@ -258,6 +251,18 @@ impl Bus {
             }
         }
     }
+}
+
+/// Say no to a question, with the name of an error.
+pub fn refuse(connection: &mut RpcConn, question: &DynamicHeader, name: &str) -> Result<(), Problem> {
+    let (Some(to), Some(number)) = (&question.sender, question.serial) else { return Ok(()) };
+    let serial = connection.alloc_serial();
+    let bytes = error_bytes(serial, number, to, name);
+    // Everything before it has been written completely, so this goes in between two messages.
+    let fd = connection.conn().as_raw_fd();
+    // SAFETY: the bytes outlive the call.
+    let sent = unsafe { libc::send(fd, bytes.as_ptr().cast(), bytes.len(), libc::MSG_NOSIGNAL) };
+    if sent == bytes.len() as isize { Ok(()) } else { Err(io::Error::last_os_error().into()) }
 }
 
 /// The bytes of an error, as the D-Bus specification lays them out. rustbus 0.19 cannot send one: it makes

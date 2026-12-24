@@ -22,10 +22,13 @@ mod message;
 mod motion;
 mod music;
 mod network;
+mod notice;
+mod notices;
 mod page;
 mod paint;
 mod picker;
 mod players;
+mod post;
 mod pull;
 mod radios;
 mod seat;
@@ -93,7 +96,20 @@ fn fail(problem: &str) -> ! {
     exit(1)
 }
 
+/// Give large blocks back to the system as soon as they are free, for example a picture that came with a
+/// message. Otherwise glibc moves the limit up each time and keeps them. (Learned from kumaUI.)
+fn keep_memory_small() {
+    const LARGE: libc::c_int = 1 << 20;
+    // SAFETY: these set numbers of the allocator, before there is another thread.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, LARGE);
+    }
+}
+
 fn run() {
+    keep_memory_small();
     if UnixStream::connect(control::socket()).is_ok() {
         fail("one is already running");
     }
@@ -212,6 +228,7 @@ fn wait_and_act(
             bars,
             network,
             bluetooth,
+            app.notices.fd(),
         ];
         let known = sources.len();
         let sources = sources.into_iter().chain(callers.iter().map(|c| c.as_raw_fd()));
@@ -272,6 +289,9 @@ fn wait_and_act(
         }
         if has(11) {
             app.hear_network();
+        }
+        if has(13) {
+            app.read_post();
         }
         if has(12) {
             app.hear_bluetooth();

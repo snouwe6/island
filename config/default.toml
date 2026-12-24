@@ -70,6 +70,11 @@ download_covers = true   # fetch covers from the internet (needs curl); false: o
 swipe = true             # two fingers sideways over the island: the next song, or the one before
 ignore = []              # players to leave out, for example ["firefox"]; `island msg state` names the one shown
 
+[notifications]
+enabled = true           # show what other programs have to say, once no other notification server runs
+seconds = 5              # how long one shows; long texts stay a little longer
+muted = []               # programs whose messages only go to the list, for example ["Spotify"]
+
 [behaviour]
 place = "last"           # "follow" the window in use, "visit" only new windows, stay at the "top",
                          # or "last": the one you chose last in the panel

@@ -103,8 +103,14 @@ impl Notices {
     /// Something ended or was answered: tell the senders, and forget what belongs to it.
     fn settle(&mut self, out: Vec<Out>) {
         let list = self.stage.list();
+        let had_pictures = !self.pictures.is_empty();
         self.pictures.retain(|id, _| list.iter().any(|e| e.0.id == *id));
         self.small.retain(|id, _| list.iter().any(|e| e.0.id == *id));
+        if had_pictures && self.pictures.is_empty() {
+            // One small thing above them is enough for glibc to keep their room. (Learned from mist.)
+            // SAFETY: only gives back what is free.
+            unsafe { libc::malloc_trim(0) };
+        }
         self.stale = true;
         if let Some(post) = &self.post {
             post.answer(out);
